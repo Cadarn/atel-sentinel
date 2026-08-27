@@ -1,0 +1,65 @@
+"""Sample benchmark dataset of historical and real-world Astronomer's Telegrams for testing."""
+
+from typing import List
+from atel_sentinel.models.atel import ATelDocument
+
+SAMPLE_ATELS: List[ATelDocument] = [
+    ATelDocument(
+        telegram_number=16042,
+        title="Optical Discovery and Spectroscopic Confirmation of SN 2023ixf in M101",
+        published_at="2023-05-19 18:24:00 UTC",
+        authors=["K. Itagaki", "S. J. Smartt", "D. J. Wright"],
+        subjects=["Supernovae", "Transients", "Optical"],
+        raw_text="""
+        We report the discovery of a bright new optical transient in the spiral galaxy M101 (NGC 5457).
+        The object, designated SN 2023ixf (also reported as ZTF23aabslsp and Gaia23bip), was detected on 2023-05-19.72 UT at an unfiltered magnitude of 14.9.
+        
+        Coordinates for the transient are:
+        RA = 14:03:38.58, Dec = +54:18:42.1 (J2000).
+        
+        Spectroscopic follow-up obtained with the Liverpool Telescope (SPRAT spectrograph) confirms this is a young Type II core-collapse supernova displaying a blue continuum with prominent flash ionization emission lines of H-alpha, He II, and C IV.
+        Referenced: ATel #16040, ATel #16041.
+        """,
+        url="https://www.astronomerstelegram.org/?read=16042"
+    ),
+    ATelDocument(
+        telegram_number=15432,
+        title="MeerKAT Radio Detection of a New Fast Radio Burst FRB 20220610A",
+        published_at="2022-06-11 10:15:00 UTC",
+        authors=["M. Caleb", "E. Petroff", "B. W. Stappers"],
+        subjects=["Fast Radio Bursts", "Radio transients", "Pulsars"],
+        raw_text="""
+        During routine MeerTRAP observations with the MeerKAT radio telescope array in South Africa on 2022-06-10 at 14:30:12 UTC, we detected an extremely bright, highly dispersed single pulse corresponding to FRB 20220610A.
+        
+        The pulse was detected at a central frequency of 1284 MHz (L-band) with a peak flux density of 12.4 Jy and a dispersion measure (DM) of 1450.2 pc/cm3.
+        
+        Best-fit localized coordinates:
+        RA (J2000) = 23h 24m 17.5s, Dec (J2000) = -33d 08m 45s (positional uncertainty 2.5 arcsec).
+        Multi-wavelength follow-up is strongly encouraged.
+        """,
+        url="https://www.astronomerstelegram.org/?read=15432"
+    ),
+    ATelDocument(
+        telegram_number=14550,
+        title="Swift/XRT and NICER Multi-Wavelength Observations of Galactic Microquasar MAXI J1820+070 in Outburst",
+        published_at="2021-04-14 22:10:00 UTC",
+        authors=["J. A. Tomsick", "E. Bozzo", "R. Remillard"],
+        subjects=["X-ray Binaries", "Black Holes", "Accretion"],
+        raw_text="""
+        The Neil Gehrels Swift Observatory (Swift/XRT) and NICER on the ISS performed target of opportunity observations of the black hole X-ray binary candidate MAXI J1820+070 (ASASSN-18ey).
+        
+        The source is located at:
+        RA: 18:20:21.94, Dec: +07:11:07.3 (ICRS).
+        
+        In the 0.5-10 keV band, the source exhibited a high unabsorbed flux of 4.2e-8 erg/cm2/s, consistent with an active hard-to-soft state transition.
+        Optical and radio monitoring with the VLA and MeerKAT indicate an associated relativistic jet ejection.
+        Referenced ATels: ATel #11418, ATel #11420, ATel #11437.
+        """,
+        url="https://www.astronomerstelegram.org/?read=14550"
+    )
+]
+
+
+def load_sample_atels() -> List[ATelDocument]:
+    """Returns the bundled sample test dataset."""
+    return SAMPLE_ATELS

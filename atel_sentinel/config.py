@@ -1,0 +1,38 @@
+"""Configuration management for ATel-Sentinel using environment variables."""
+
+from pathlib import Path
+from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Model Configuration
+    GEMINI_API_KEY: Optional[str] = None
+    PRIMARY_MODEL: str = "gemini-3.7-flash"
+    
+    # Local Fallback (Ollama Gemma 4)
+    OLLAMA_HOST: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "gemma4:12b-mlx"
+    ENABLE_LOCAL_FALLBACK: bool = True
+    
+    # Storage Configuration
+    DATA_DIR: Path = Path("data")
+    DUCKDB_PATH: Path = Path("data/atel_sentinel.duckdb")
+    
+    # Ingestion Configuration
+    ATEL_RSS_URL: str = "https://www.astronomerstelegram.org/?rss"
+    ATEL_BASE_URL: str = "https://www.astronomerstelegram.org"
+    POLL_INTERVAL_SECONDS: int = 300
+    
+    # Logging & Debug
+    LOG_LEVEL: str = "INFO"
+    
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
+settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
