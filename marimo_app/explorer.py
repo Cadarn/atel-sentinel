@@ -6,6 +6,14 @@ app = marimo.App(width="full", app_title="ATel-Sentinel Scientific Explorer")
 
 @app.cell
 def __():
+    import sys
+    from pathlib import Path
+
+    # Ensure repository root is on sys.path
+    root_dir = Path(__file__).resolve().parent.parent
+    if str(root_dir) not in sys.path:
+        sys.path.insert(0, str(root_dir))
+
     import marimo as mo
     import duckdb
     import pandas as pd
@@ -15,6 +23,7 @@ def __():
     from atel_sentinel.storage.duckdb_store import duckdb_store
     from atel_sentinel.storage.graph_store import graph_builder
     from atel_sentinel.tools.astro_coords import angular_separation_arcmin
+
     return angular_separation_arcmin, duckdb, duckdb_store, go, graph_builder, mo, pd, px, settings
 
 
