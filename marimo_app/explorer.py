@@ -46,22 +46,26 @@ def __(duckdb, settings):
     df_atels = conn.execute("SELECT telegram_number, title, published_at, model_used FROM atels ORDER BY telegram_number DESC").df()
     df_sources = conn.execute("SELECT source_id, telegram_number, primary_name, canonical_id, source_type, ra_deg, dec_deg, healpix_idx FROM sources").df()
     df_obs = conn.execute("SELECT telegram_number, event_type, facility, regime FROM observations").df()
-    return conn, df_atels, df_obs, df_sources
+    df_timing = conn.execute("SELECT telegram_number, signal_type, period_seconds, period_ms, period_days, frequency_hz, dispersion_measure_dm FROM timing_signals").df()
+    df_meas = conn.execute("SELECT telegram_number, filter_or_band, regime, apparent_magnitude, flux_mcrab, flux_erg_cm2_s FROM measurements").df()
+    return conn, df_atels, df_meas, df_obs, df_sources, df_timing
 
 
 @app.cell
-def __(df_atels, df_obs, df_sources, mo):
+def __(df_atels, df_meas, df_obs, df_sources, df_timing, mo):
     # KPI Metrics Banner
     total_atels = len(df_atels)
     total_sources = len(df_sources['canonical_id'].unique()) if not df_sources.empty else 0
-    total_facilities = len(df_obs['facility'].unique()) if not df_obs.empty else 0
+    total_timing = len(df_timing)
+    total_meas = len(df_meas)
 
     mo.hstack([
-        mo.stat(value=str(total_atels), label="Indexed Telegrams", caption="Real-time ATel archive"),
+        mo.stat(value=str(total_atels), label="Indexed Telegrams", caption="Real-time ATel stream"),
         mo.stat(value=str(total_sources), label="Canonical Transients", caption="Resolved via SIMBAD/TNS"),
-        mo.stat(value=str(total_facilities), label="Observing Facilities", caption="Ground & Space missions")
+        mo.stat(value=str(total_timing), label="Timing & Periodic Signals", caption="Pulsar Spin, Orbits & QPOs"),
+        mo.stat(value=str(total_meas), label="Standardized Fluxes", caption="mCrab, V-mag, erg/cm2/s")
     ], justify="space-around")
-    return total_atels, total_facilities, total_sources
+    return total_atels, total_meas, total_sources, total_timing
 
 
 @app.cell
@@ -91,17 +95,50 @@ def __(df_sources, mo, px):
 
 
 @app.cell
-def __(df_atels, df_sources, mo):
-    mo.md("## 📑 Indexed Astronomical Telegrams & Entity Records")
+def __(df_atels, df_meas, df_sources, df_timing, mo):
+    mo.md("## 📑 Standardized Astronomical Tables & Measurements")
     tab1 = mo.ui.table(df_atels, pagination=True, label="Telegrams")
     tab2 = mo.ui.table(df_sources, pagination=True, label="Sources & Aliases")
-    mo.tabs({"Telegrams": tab1, "Sources & Multi-Catalog Aliases": tab2})
-    return tab1, tab2
+    tab3 = mo.ui.table(df_timing, pagination=True, label="Timing & Periodic Signals")
+    tab4 = mo.ui.table(df_meas, pagination=True, label="Photometry & Fluxes")
+    mo.tabs({
+        "Telegrams": tab1,
+        "Sources & Aliases": tab2,
+        "Timing Signals (Spin/Orbital)": tab3,
+        "Fluxes & Magnitudes": tab4
+    })
+    return tab1, tab2, tab3, tab4
 
 
 @app.cell
 def __(duckdb_store, mo):
-    mo.md("## 🎯 Interactive Sky Cone Search")
+    mo.md("## ⚡ Multi-Parameter Pulsar & Flux Alert Query")
+    mo.md("_Example: 'Monitor X-ray pulsars with a spin period detected at V <= 15 mag OR flux >= 100 mCrab'_")
+    v_mag_slider = mo.ui.slider(start=10.0, stop=22.0, step=0.5, value=15.0, label="Max Optical V-mag")
+    mcrab_slider = mo.ui.slider(start=10.0, stop=500.0, step=10.0, value=100.0, label="Min X-ray Flux (mCrab)")
+
+    mo.hstack([v_mag_slider, mcrab_slider])
+    return mcrab_slider, v_mag_slider
+
+
+@app.cell
+def __(duckdb_store, mcrab_slider, mo, pd, v_mag_slider):
+    alert_hits = duckdb_store.query_pulsar_and_flux_alerts(
+        require_spin_period=True,
+        max_optical_v_mag=float(v_mag_slider.value),
+        min_mcrab_flux=float(mcrab_slider.value)
+    )
+    if alert_hits:
+        mo.md(f"### 🎯 Found {len(alert_hits)} Alert Triggers:")
+        mo.ui.table(pd.DataFrame(alert_hits))
+    else:
+        mo.md(f"_No sources matched current threshold: V <= {v_mag_slider.value} mag OR Flux >= {mcrab_slider.value} mCrab._")
+    return (alert_hits,)
+
+
+@app.cell
+def __(duckdb_store, mo):
+    mo.md("## 🎯 Spatial Sky Cone Search")
     ra_input = mo.ui.number(value=210.91, label="Center RA (deg)")
     dec_input = mo.ui.number(value=54.31, label="Center Dec (deg)")
     radius_input = mo.ui.slider(start=5, stop=120, step=5, value=30, label="Search Radius (arcmin)")
@@ -118,7 +155,7 @@ def __(dec_input, duckdb_store, mo, pd, ra_input, radius_input):
         radius_arcmin=float(radius_input.value)
     )
     if cone_results:
-        mo.md(f"### Found {len(cone_results)} matches within {radius_input.value} arcmin:")
+        mo.md(f"### Found {len(cone_results)} spatial matches within {radius_input.value} arcmin:")
         mo.ui.table(pd.DataFrame(cone_results))
     else:
         mo.md(f"_No sources found within {radius_input.value} arcmin of (RA={ra_input.value}°, Dec={dec_input.value}°)._")
