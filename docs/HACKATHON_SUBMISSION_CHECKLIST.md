@@ -1,57 +1,50 @@
-# All Things Agentic Hackathon Submission Checklist
+# Devpost "All Things Agentic" Hackathon Submission Checklist
 
-**Challenge**: [All Things Agentic Hackathon (Devpost)](https://allthingsagentichackathon.devpost.com/)  
-**Track**: **The Taskmaster** (*Background agents, heavy dataset processing, automated asynchronous workflows*)  
-**Submission Deadline**: **August 31, 2026 at 8:00 PM EDT**  
-**Prizes**: $50,000 Grand Prize | $20,000 Track Winner | $10,000 Solo/Hobbyist | $5,000 Best Architecture
+**Track**: Track 1: *The Taskmaster* (Background Agents, Heavy Dataset Lifting, 24/7 Automation)  
+**Submission Deadline**: August 31, 2026
 
 ---
 
-## 📋 Required Submission Assets (Devpost Checklist)
+## 📋 Comprehensive Status Checklist
 
-- [ ] **1. Public Code Repository**:
-  - [x] Clean Git repository initialized.
-  - [x] Clear `README.md` with problem statement, system overview, and quickstart instructions.
-  - [ ] Reproducible installation (`requirements.txt` / `Dockerfile` / `docker-compose.yml`).
-  - [x] Open-source license (MIT or Apache 2.0).
+### Phase 1: Core Domain Engine & Architecture [100% COMPLETE]
+- [x] Legacy Codebase Review: Evaluated 2017 BiLSTM/HAN architecture limitations.
+- [x] Project Scaffolding on Python 3.14.6 + `uv` package manager with `uv.lock`.
+- [x] Strict Pydantic Data Models (`SkyCoordinate`, `AstronomicalSource`, `ObservationEvent`, `TimingSignal`, `StandardizedFlux`, `UATConcept`, `EmergingTopicCandidate`, `ATelDocument`, `Citation`).
+- [x] SIMBAD / CDS Sesame client for canonical ID & multi-catalog alias resolution.
+- [x] TNS & Regex extraction for SNe, FRBs, High-Energy Microquasars, and Optical Transients.
+- [x] Astropy precision tools: `SkyCoord` sexagesimal parsing, HEALPix $NSIDE=64$ indexing, `astropy.units` dimensional math, and `Planck18` cosmological luminosity calculations.
+- [x] Pydantic-AI extraction agent with Google Gemini 3.7 Flash primary + local Ollama Gemma 4 (`gemma4:e2b-mlx`) fallback + timeout circuit.
+- [x] DuckDB storage engine with spatial cone search indexing & complex alert rules.
+- [x] Multi-relational NetworkX Knowledge Graph generator.
 
-- [ ] **2. System Architecture Diagram**:
-  - [x] Mermaid architecture diagram in `README.md` & `docs/ARCHITECTURE.md`.
-  - [ ] High-resolution exported PNG/SVG diagram for the Devpost story gallery.
-  - [ ] Clear illustration of asynchronous data flows, model fallback, tool calling, and persistence.
+### Phase 2: Scientific Innovation — Emerging Topic Discovery [100% COMPLETE]
+- [x] Mathematical specification for semantic residual calculation: $\mathbf{r} = \mathbf{v} - \text{Proj}_{\text{UAT}}(\mathbf{v})$.
+- [x] Dense embedding vectorization client supporting local Ollama (`bge-m3:567m`, `qwen3-embedding:4b`, `nomic-embed-text`) & cloud models.
+- [x] Unsupervised Cosine Agglomerative Clustering over residual vector space.
+- [x] Domain-filtered TF-IDF distinctive n-gram extractor.
+- [x] SLM Concept Synthesizer Agent generating candidate names, acronyms, descriptions, and nearest UAT parent nodes (verified live on FBOTs / AT2018cow).
+- [x] Insertion of synthesized `(:EmergingTopic)` nodes into Knowledge Graph & DuckDB.
 
-- [ ] **3. Live Unedited Demo Video (< 3 minutes)**:
-  - [ ] Hosted publicly on YouTube or Vimeo.
-  - [ ] **Part 1 (0:00-0:45)**: Introduction to the problem (ATel transient alert deluge & literature classification).
-  - [ ] **Part 2 (0:45-1:45)**: Autonomous Background Operation: Ingesting an ATel, Gemini 3.7 Flash extracting coordinates & instruments, resolving aliases with live SIMBAD/TNS tools.
-  - [ ] **Part 3 (1:45-2:30)**: Emerging Topic Discovery: Showing residual clustering flagging a newly discovered transient type & updating the knowledge graph.
-  - [ ] **Part 4 (2:30-3:00)**: Interactive Dashboard & Cloud Run deployment proof.
+### Phase 3: Interfaces & Production Gateway [100% COMPLETE]
+- [x] **FastAPI Service Gateway**: REST endpoints (`/api/v1/telegrams`, `/api/v1/alerts/query`, `/api/v1/spatial/cone`, `/api/v1/discover/emerging-topics`) and WebSocket streaming (`/ws/telegrams/stream`).
+- [x] **Typer CLI (`atel-sentinel`)**: Full command-line automation for `ingest`, `discover`, `alert`, `cone`, `serve`, `web`, and `marimo`.
+- [x] **Reflex Web Dashboard**: Production-grade dark-mode dashboard with KPI metric cards, real-time transient feed, multi-parameter pulsar alert sliders, emerging science view, and cone search.
+- [x] **Marimo Scientific Explorer**: Interactive reactive notebook with all-sky Mollweide projection and DuckDB data exploration.
 
-- [ ] **4. Written Project Description (Devpost Story)**:
-  - [ ] **Inspiration**: Overcoming astronomical alert fatigue and disconnected discovery announcements.
-  - [ ] **What it does**: Autonomous background agent monitoring feeds, resolving celestial entities, classifying topics, and indexing knowledge graphs.
-  - [ ] **How we built it**: Google Gemini 3.7 Flash, Ollama Gemma fallback, Pydantic-AI, Google Agent Development Kit (ADK), Astropy/Astroquery, DuckDB, Streamlit, and Google Cloud Run.
-  - [ ] **Challenges we ran into**: Handling non-standard coordinate formats, astronomical alias disambiguation, and unsupervised emerging concept detection.
-  - [ ] **Accomplishments that we're proud of**: Sub-second extraction with zero hallucinated coordinates; seamless fallback between Cloud Gemini and local Gemma.
-  - [ ] **What we learned**: How to combine structured Pydantic validation with agentic tool calling in specialized scientific domains.
-  - [ ] **What's next**: Ingesting the full 25+ year archive of ATels, integrating GCN circulars and Rubin/LSST alert streams.
-
-- [ ] **5. Proof of Google Cloud / Google AI Ecosystem Usage**:
-  - [ ] Primary LLM: **Gemini 3.7 Flash** (via `google-genai` / `pydantic-ai`).
-  - [ ] Local Fallback LLM: **Ollama Gemma** (bonus multiplier).
-  - [ ] Deployed Service: **Google Cloud Run** URL or deployment verification.
-
-- [ ] **6. Bonus Multipliers (Optional Extra Points)**:
-  - [ ] Publish a public blog post / write-up (e.g. on Dev.to or Medium) titled *"Building an Autonomous Astronomy Agent with Gemini 3.7 Flash, Pydantic-AI, and Cloud Run"*.
-  - [ ] Social media post on LinkedIn or X with `#AllThingsAgenticHackathon`.
+### Phase 4: Pitch, Governance & Submission Deliverables [IN PROGRESS]
+- [x] `docs/PITCH_AND_NARRATIVE.md`: Neuro-symbolic governance narrative, zero-hallucination physics, and 3-minute video storyboard.
+- [x] `docs/ARCHITECTURE.md`: 4 focused, modular architecture diagrams.
+- [x] `README.md`: UV quickstart, CLI command reference, and feature matrix.
+- [ ] Record 3-Minute Demonstration Video.
+- [ ] Build & Push Docker Container to Google Cloud Run (Optional / Live Demo Endpoint).
+- [ ] Devpost Submission Form & Public GitHub Repository Polish.
 
 ---
 
-## ⏱️ Daily Sprint Plan
+## 🎬 3-Minute Demo Video Plan
 
-| Day | Date | Priority Goals | Status |
-| :--- | :--- | :--- | :--- |
-| **Day 1** | Aug 28 | Setup repo, Pydantic schemas, Gemini 3.7 Flash + Ollama Gemma dual-router, SIMBAD/TNS tools. | 🔄 In Progress |
-| **Day 2** | Aug 29 | Background RSS poller, sample test loader, DuckDB & Graph persistence. | ⏳ Pending |
-| **Day 3** | Aug 30 | Emerging Topic Discovery agent, Streamlit frontend, live graph visualization. | ⏳ Pending |
-| **Day 4** | Aug 31 | Cloud Run deployment, video recording, Devpost writeup & final submission. | ⏳ Pending |
+1. **0:00 - 0:40 (The Hook & Challenge)**: Free-text transient notices cause alert fatigue; unconstrained LLMs hallucinate coordinates and physics.
+2. **0:40 - 1:40 (Agent Ingestion & Governed Tools)**: Ingesting `Swift J0243.6+6124` & `SN 2023ixf`. Show agent calling Astropy tools for unit conversions & Planck18 luminosity, plus SIMBAD alias resolution.
+3. **1:40 - 2:20 (Emerging Topic Discovery)**: Demonstrating residual clustering discovering Fast Blue Optical Transients (FBOTs) without pre-existing labels.
+4. **2:20 - 3:00 (Dashboards & CLI)**: Showcasing Reflex real-time feed, Marimo all-sky projection, and `atel-sentinel alert` triggers.

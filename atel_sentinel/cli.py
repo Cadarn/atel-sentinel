@@ -177,6 +177,13 @@ def serve(
 
 
 @app.command()
+def web():
+    """Launch the Reflex full-stack web application."""
+    console.print(Panel.fit("[bold green]🌐 Launching Reflex Full-Stack Web Dashboard...[/bold green]", border_style="green"))
+    subprocess.run(["reflex", "run"])
+
+
+@app.command()
 def marimo(
     port: int = typer.Option(2718, "--port", "-p", help="Port for Marimo application")
 ):
