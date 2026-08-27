@@ -12,6 +12,11 @@ from atel_sentinel.tools.measurement_parser import (
     extract_timing_signals_from_text,
     extract_standardized_fluxes_from_text,
 )
+from atel_sentinel.tools.astropy_unit_tools import (
+    convert_astronomical_units,
+    standardize_timing_properties,
+    calculate_luminosity_from_redshift,
+)
 
 __all__ = [
     "parse_and_validate_coordinates",
@@ -23,4 +28,7 @@ __all__ = [
     "CANONICAL_UAT_CONCEPTS",
     "extract_timing_signals_from_text",
     "extract_standardized_fluxes_from_text",
+    "convert_astronomical_units",
+    "standardize_timing_properties",
+    "calculate_luminosity_from_redshift",
 ]

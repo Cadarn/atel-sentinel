@@ -4,7 +4,7 @@ import os
 import re
 import asyncio
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Dict, Any
 from loguru import logger
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import infer_model
@@ -21,6 +21,11 @@ from atel_sentinel.tools.uat_matcher import match_uat_concepts
 from atel_sentinel.tools.measurement_parser import (
     extract_timing_signals_from_text,
     extract_standardized_fluxes_from_text,
+)
+from atel_sentinel.tools.astropy_unit_tools import (
+    convert_astronomical_units,
+    standardize_timing_properties,
+    calculate_luminosity_from_redshift,
 )
 
 
@@ -50,16 +55,12 @@ extraction_agent = Agent(
         "astronomy, transient announcements, and scientific entity extraction.\n\n"
         "Your task is to analyze Astronomer's Telegrams (ATels) and extract structured, validated "
         "information with extreme astronomical precision.\n\n"
-        "Core Extraction Directives:\n"
-        "1. Astronomical Objects: Extract primary source name, catalog designations, and aliases.\n"
-        "2. Celestial Coordinates: Extract Right Ascension and Declination.\n"
-        "3. Standardized Photometry & Fluxes: Extract optical magnitudes with filter (e.g. V=14.8, r=15.2), "
-        "X-ray fluxes in mCrab (e.g. 120 mCrab in 20-60 keV), erg/cm2/s values, and radio flux densities in mJy/Jy.\n"
-        "4. Periodic Signals & Timing: Extract pulsar spin periods (in s or ms), spin frequencies (Hz), "
-        "binary orbital periods (in days or hours), dispersion measures (DM in pc/cm3), and QPO frequencies.\n"
-        "5. Facilities & Instruments: Extract all telescopes, satellites, detectors, and spectral bands.\n"
-        "6. UAT Concepts & Topics: Identify relevant Unified Astronomy Thesaurus concepts.\n"
-        "7. Citations: Extract referenced past ATels, GCNs, and ADS bibcodes."
+        "Available Deterministic Domain Tools:\n"
+        "- tool_resolve_source_aliases: Resolve canonical identifiers & multi-catalog aliases via SIMBAD.\n"
+        "- tool_validate_coordinates: Convert sexagesimal strings to decimal degrees & calculate HEALPix indices.\n"
+        "- tool_convert_units: Convert units accurately using Astropy (e.g. MHz to GHz, Jy to mJy, arcsec to arcmin).\n"
+        "- tool_standardize_timing: Derive exact period in seconds, ms, days, and spin frequency in Hz.\n"
+        "- tool_calculate_luminosity: Compute isotropic luminosity from flux and redshift using Planck18 cosmology."
     )
 )
 
@@ -74,6 +75,24 @@ def tool_resolve_source_aliases(ctx: RunContext, source_name: str) -> Optional[A
 def tool_validate_coordinates(ctx: RunContext, raw_coordinate_string: str) -> Optional[SkyCoordinate]:
     """Parse and validate astronomical coordinates into decimal degrees and calculate HEALPix index."""
     return parse_and_validate_coordinates(raw_coordinate_string)
+
+
+@extraction_agent.tool
+def tool_convert_units(ctx: RunContext, value: float, from_unit: str, to_unit: str) -> Dict[str, Any]:
+    """Convert astronomical units using Astropy (e.g. MHz to GHz, Jy to mJy, arcsec to arcmin)."""
+    return convert_astronomical_units(value, from_unit, to_unit)
+
+
+@extraction_agent.tool
+def tool_standardize_timing(ctx: RunContext, value: float, unit: str) -> Dict[str, Any]:
+    """Standardize timing periods and calculate spin frequency in Hz."""
+    return standardize_timing_properties(value, unit)
+
+
+@extraction_agent.tool
+def tool_calculate_luminosity(ctx: RunContext, flux_erg_cm2_s: float, redshift_z: float) -> Dict[str, Any]:
+    """Compute cosmological luminosity distance and luminosity in erg/s using Astropy Planck18."""
+    return calculate_luminosity_from_redshift(flux_erg_cm2_s, redshift_z)
 
 
 async def extract_atel_notice(document: ATelDocument) -> ATelExtractionResult:
@@ -98,7 +117,6 @@ async def extract_atel_notice(document: ATelDocument) -> ATelExtractionResult:
         return run_deterministic_fallback_extractor(document)
 
     try:
-        # Run with timeout to ensure fast execution
         result = await asyncio.wait_for(extraction_agent.run(prompt), timeout=settings.LLM_TIMEOUT_SECONDS)
         extraction: ATelExtractionResult = result.output
         extraction.telegram_number = document.telegram_number
@@ -106,7 +124,6 @@ async def extract_atel_notice(document: ATelDocument) -> ATelExtractionResult:
         extraction.published_at = document.published_at
         extraction.extraction_timestamp_utc = datetime.now(timezone.utc).isoformat()
         
-        # Ensure measurements and timing signals are populated
         full_text = f"{document.title}\n{document.raw_text}"
         if not extraction.coordinates:
             extraction.coordinates = extract_coordinates_from_text(full_text)
