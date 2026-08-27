@@ -90,14 +90,12 @@ class DuckDBStore:
                 VALUES (?, ?, ?, ?, ?)
             """, [extraction.telegram_number, extraction.title, extraction.published_at, extraction.model_used, raw_json])
 
-            # Delete prior records for this telegram
             conn.execute("DELETE FROM sources WHERE telegram_number = ?", [extraction.telegram_number])
             conn.execute("DELETE FROM observations WHERE telegram_number = ?", [extraction.telegram_number])
             conn.execute("DELETE FROM measurements WHERE telegram_number = ?", [extraction.telegram_number])
             conn.execute("DELETE FROM timing_signals WHERE telegram_number = ?", [extraction.telegram_number])
             conn.execute("DELETE FROM topics WHERE telegram_number = ?", [extraction.telegram_number])
 
-            # Insert sources & coordinates
             for src in extraction.sources:
                 ra = src.coordinates.ra_deg if src.coordinates else None
                 dec = src.coordinates.dec_deg if src.coordinates else None
@@ -113,7 +111,6 @@ class DuckDBStore:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, [src.canonical_id, extraction.telegram_number, src.primary_name, src.canonical_id, src.source_type, ra, dec, hp])
 
-            # Insert observations, measurements, and timing signals
             for obs in extraction.observations:
                 for fac in obs.facilities:
                     conn.execute("""
@@ -133,7 +130,6 @@ class DuckDBStore:
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, [extraction.telegram_number, t.signal_type, t.period_seconds, t.period_ms, t.period_days, t.frequency_hz, t.dispersion_measure_dm])
 
-            # Insert topics
             for topic in extraction.topics.uat_concepts:
                 conn.execute("""
                     INSERT INTO topics (telegram_number, uat_id, concept_name, hierarchical_path, confidence)
@@ -146,18 +142,21 @@ class DuckDBStore:
         self,
         require_spin_period: bool = True,
         max_optical_v_mag: Optional[float] = None,
-        min_mcrab_flux: Optional[float] = None
+        min_mcrab_flux: Optional[float] = None,
+        match_mode: str = "OR"
     ) -> List[Dict[str, Any]]:
         """
-        Queries for sources meeting timing and flux constraints:
-        e.g. Detect pulsars/periodic sources with (V <= 15 mag OR flux >= 100 mCrab).
+        Queries and aggregates alerts into deduplicated transient cards with flexible AND/OR boolean logic.
         """
         with duckdb.connect(self.db_path) as conn:
-            query = """
-                SELECT DISTINCT 
-                    a.telegram_number, 
+            # Fetch all telegrams with timing and measurements
+            rows = conn.execute("""
+                SELECT 
+                    a.telegram_number,
                     a.title,
-                    s.primary_name, 
+                    a.published_at,
+                    a.raw_json,
+                    s.primary_name,
                     s.canonical_id,
                     s.source_type,
                     t.signal_type,
@@ -168,49 +167,79 @@ class DuckDBStore:
                     m.flux_mcrab
                 FROM atels a
                 LEFT JOIN sources s ON a.telegram_number = s.telegram_number
-                JOIN timing_signals t ON a.telegram_number = t.telegram_number
-                JOIN measurements m ON a.telegram_number = m.telegram_number
-                WHERE 1=1
-            """
-            params = []
-            if require_spin_period:
-                query += " AND t.signal_type = 'Spin Period' AND t.period_seconds IS NOT NULL"
-            
-            # Complex condition: (V <= max_mag OR mCrab >= min_flux)
-            conds = []
-            if max_optical_v_mag is not None:
-                conds.append("(m.apparent_magnitude IS NOT NULL AND m.apparent_magnitude <= ?)")
-                params.append(max_optical_v_mag)
-            if min_mcrab_flux is not None:
-                conds.append("(m.flux_mcrab IS NOT NULL AND m.flux_mcrab >= ?)")
-                params.append(min_mcrab_flux)
+                LEFT JOIN timing_signals t ON a.telegram_number = t.telegram_number
+                LEFT JOIN measurements m ON a.telegram_number = m.telegram_number
+            """).fetchall()
 
-            if conds:
-                query += f" AND ({' OR '.join(conds)})"
+        # Aggregate by telegram_number
+        grouped: Dict[int, Dict[str, Any]] = {}
+        for r in rows:
+            t_num, title, pub, raw_json_str, p_name, c_id, s_type, sig_type, p_sec, p_ms, band, mag, mcrab = r
+            if t_num not in grouped:
+                extracted = json.loads(raw_json_str) if raw_json_str else {}
+                grouped[t_num] = {
+                    "telegram_number": t_num,
+                    "title": title,
+                    "published_at": pub,
+                    "primary_name": p_name or "Unknown Source",
+                    "canonical_id": c_id or "—",
+                    "source_type": s_type or "Transient",
+                    "url": f"https://www.astronomerstelegram.org/?read={t_num}",
+                    "timing_signals": [],
+                    "measurements": [],
+                    "extracted_data": extracted,
+                    "matched_criteria": set()
+                }
 
-            rows = conn.execute(query, params).fetchall()
-            results = []
-            for r in rows:
-                results.append({
-                    "telegram_number": r[0],
-                    "title": r[1],
-                    "source_name": r[2],
-                    "canonical_id": r[3],
-                    "source_type": r[4],
-                    "signal_type": r[5],
-                    "period_seconds": r[6],
-                    "period_ms": r[7],
-                    "filter_or_band": r[8],
-                    "apparent_magnitude": r[9],
-                    "flux_mcrab": r[10]
-                })
-            return results
+            if p_sec is not None:
+                timing_str = f"{sig_type or 'Period'}: {p_sec} s ({p_ms} ms)"
+                if timing_str not in grouped[t_num]["timing_signals"]:
+                    grouped[t_num]["timing_signals"].append(timing_str)
+
+            if band is not None:
+                val_str = f"{band} = {mag} mag" if mag is not None else f"{band} = {mcrab} mCrab"
+                if val_str not in grouped[t_num]["measurements"]:
+                    grouped[t_num]["measurements"].append(val_str)
+
+            # Evaluate individual conditions for this row
+            if require_spin_period and p_sec is not None:
+                grouped[t_num]["matched_criteria"].add("Spin Period Detected")
+            if max_optical_v_mag is not None and mag is not None and mag <= max_optical_v_mag:
+                grouped[t_num]["matched_criteria"].add(f"Optical Brightness: {band} = {mag} mag (<= {max_optical_v_mag})")
+            if min_mcrab_flux is not None and mcrab is not None and mcrab >= min_mcrab_flux:
+                grouped[t_num]["matched_criteria"].add(f"High-Energy Flux: {mcrab} mCrab (>= {min_mcrab_flux})")
+
+        # Filter according to AND / OR logic
+        results: List[Dict[str, Any]] = []
+        for t_num, data in grouped.items():
+            has_spin = any("Spin Period Detected" in c for c in data["matched_criteria"]) if require_spin_period else True
+            has_v_match = any("Optical Brightness" in c for c in data["matched_criteria"]) if max_optical_v_mag is not None else False
+            has_mcrab_match = any("High-Energy Flux" in c for c in data["matched_criteria"]) if min_mcrab_flux is not None else False
+
+            if not has_spin:
+                continue
+
+            if match_mode.upper() == "AND":
+                # Must satisfy both flux conditions if both provided
+                qualifies = True
+                if max_optical_v_mag is not None and not has_v_match:
+                    qualifies = False
+                if min_mcrab_flux is not None and not has_mcrab_match:
+                    qualifies = False
+            else:  # OR mode
+                qualifies = has_v_match or has_mcrab_match if (max_optical_v_mag is not None or min_mcrab_flux is not None) else True
+
+            if qualifies:
+                data["matched_reasons"] = list(data["matched_criteria"])
+                results.append(data)
+
+        return results
 
     def query_cone_search(self, center_ra_deg: float, center_dec_deg: float, radius_arcmin: float = 30.0) -> List[Dict[str, Any]]:
         """Performs a spatial cone search against all indexed astronomical sources."""
         with duckdb.connect(self.db_path) as conn:
             rows = conn.execute("""
-                SELECT s.telegram_number, a.title, s.primary_name, s.canonical_id, s.source_type, s.ra_deg, s.dec_deg
+                SELECT s.telegram_number, a.title, a.published_at, s.primary_name, s.canonical_id, s.source_type, s.ra_deg, s.dec_deg
                 FROM sources s
                 JOIN atels a ON s.telegram_number = a.telegram_number
                 WHERE s.ra_deg IS NOT NULL AND s.dec_deg IS NOT NULL
@@ -218,18 +247,20 @@ class DuckDBStore:
 
             matched = []
             for r in rows:
-                t_num, title, p_name, c_id, s_type, ra, dec = r
+                t_num, title, pub, p_name, c_id, s_type, ra, dec = r
                 sep_arcmin = angular_separation_arcmin(center_ra_deg, center_dec_deg, ra, dec)
                 if sep_arcmin <= radius_arcmin:
                     matched.append({
                         "telegram_number": t_num,
                         "title": title,
+                        "published_at": pub,
                         "primary_name": p_name,
                         "canonical_id": c_id,
                         "source_type": s_type,
-                        "ra_deg": ra,
-                        "dec_deg": dec,
-                        "separation_arcmin": round(sep_arcmin, 3)
+                        "ra_deg": round(ra, 4),
+                        "dec_deg": round(dec, 4),
+                        "separation_arcmin": round(sep_arcmin, 3),
+                        "url": f"https://www.astronomerstelegram.org/?read={t_num}"
                     })
             
             matched.sort(key=lambda x: x["separation_arcmin"])

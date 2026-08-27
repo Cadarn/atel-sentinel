@@ -1,6 +1,6 @@
 """Reflex Full-Stack Real-Time Transient Dashboard for ATel-Sentinel."""
 
-import asyncio
+import json
 from typing import List, Dict, Any
 import reflex as rx
 import duckdb
@@ -27,6 +27,7 @@ class AppState(rx.State):
     # Filter & Alert State
     v_mag_threshold: float = 15.0
     mcrab_threshold: float = 100.0
+    match_mode: str = "OR"
     alert_triggers: List[Dict[str, Any]] = []
     
     # Cone Search State
@@ -37,6 +38,10 @@ class AppState(rx.State):
     
     # Emerging Topics
     emerging_topics: List[Dict[str, Any]] = []
+    
+    # Selected Notice for Modal / Drawer
+    selected_notice: Dict[str, Any] = {}
+    is_modal_open: bool = False
     
     # Loading / Status flags
     is_processing: bool = False
@@ -50,30 +55,37 @@ class AppState(rx.State):
         """Reloads metrics and table records from DuckDB."""
         try:
             with duckdb.connect(str(settings.DUCKDB_PATH), read_only=True) as conn:
-                # Telegrams
                 rows = conn.execute("""
-                    SELECT telegram_number, title, published_at, model_used 
+                    SELECT telegram_number, title, published_at, model_used, raw_json
                     FROM atels ORDER BY telegram_number DESC
                 """).fetchall()
-                self.telegrams = [
-                    {"number": r[0], "title": r[1], "published": r[2], "model": r[3]}
-                    for r in rows
-                ]
-                self.total_telegrams = len(self.telegrams)
                 
-                # Sources
+                self.telegrams = []
+                for r in rows:
+                    raw_data = json.loads(r[4]) if r[4] else {}
+                    self.telegrams.append({
+                        "number": r[0],
+                        "title": r[1],
+                        "published": r[2],
+                        "model": r[3],
+                        "url": f"https://www.astronomerstelegram.org/?read={r[0]}",
+                        "raw_json_str": json.dumps(raw_data, indent=2),
+                        "sources": [s.get("primary_name") for s in raw_data.get("sources", [])],
+                        "timing": [f"{t.get('signal_type')}: {t.get('period_seconds')}s" for obs in raw_data.get("observations", []) for t in obs.get("timing_signals", []) if t.get("period_seconds")],
+                        "fluxes": [f"{m.get('filter_or_band_name')}: {m.get('apparent_magnitude') or m.get('flux_mcrab')} {'mag' if m.get('apparent_magnitude') else 'mCrab'}" for obs in raw_data.get("observations", []) for m in obs.get("measurements", [])],
+                        "facilities": [fac.get("name") for obs in raw_data.get("observations", []) for fac in obs.get("facilities", [])]
+                    })
+                
+                self.total_telegrams = len(self.telegrams)
                 src_count = conn.execute("SELECT COUNT(DISTINCT canonical_id) FROM sources").fetchone()[0]
                 self.total_sources = src_count or 0
-                
-                # Timing signals
                 t_count = conn.execute("SELECT COUNT(*) FROM timing_signals").fetchone()[0]
                 self.total_timing_signals = t_count or 0
 
-            # Evaluate default alerts & cone search
             self.evaluate_alerts()
             self.run_cone_search()
         except Exception as e:
-            self.status_message = f"Note: {e}"
+            self.status_message = f"Database note: {e}"
 
     async def run_ingest_samples(self):
         """Ingests benchmark notices asynchronously."""
@@ -106,11 +118,12 @@ class AppState(rx.State):
         self.status_message = f"✓ Discovered {len(self.emerging_topics)} emerging science concepts"
 
     def evaluate_alerts(self):
-        """Queries active alert triggers."""
+        """Queries active alert triggers with deduplication and AND/OR mode."""
         self.alert_triggers = duckdb_store.query_pulsar_and_flux_alerts(
             require_spin_period=True,
             max_optical_v_mag=self.v_mag_threshold,
-            min_mcrab_flux=self.mcrab_threshold
+            min_mcrab_flux=self.mcrab_threshold,
+            match_mode=self.match_mode
         )
 
     def set_v_mag(self, val: List[float]):
@@ -119,6 +132,10 @@ class AppState(rx.State):
 
     def set_mcrab(self, val: List[float]):
         self.mcrab_threshold = float(val[0])
+        self.evaluate_alerts()
+
+    def set_match_mode(self, mode: str):
+        self.match_mode = mode
         self.evaluate_alerts()
 
     def set_cone_ra(self, val: str):
@@ -140,6 +157,13 @@ class AppState(rx.State):
             center_dec_deg=self.cone_dec,
             radius_arcmin=self.cone_radius
         )
+
+    def open_notice_detail(self, notice: Dict[str, Any]):
+        self.selected_notice = notice
+        self.is_modal_open = True
+
+    def close_modal(self):
+        self.is_modal_open = False
 
 
 def kpi_card(title: str, value: rx.Var, subtitle: str, icon: str, color_scheme: str) -> rx.Component:
@@ -163,23 +187,59 @@ def kpi_card(title: str, value: rx.Var, subtitle: str, icon: str, color_scheme: 
 
 
 def telegram_item(item: Dict[str, Any]) -> rx.Component:
-    """Card item for individual transient notice."""
+    """Card item for individual transient notice with expandable structured breakdown."""
     return rx.card(
         rx.vstack(
             rx.hstack(
                 rx.badge(f"ATel #{item['number']}", color_scheme="cyan", variant="solid"),
                 rx.badge(item["model"], color_scheme="purple", variant="soft"),
                 rx.spacer(),
+                rx.link(
+                    rx.hstack(
+                        rx.text("Original Notice", size="1"),
+                        rx.icon("external-link", size=14),
+                        align="center",
+                        spacing="1",
+                    ),
+                    href=item["url"],
+                    is_external=True,
+                    color_scheme="cyan",
+                ),
                 rx.text(item["published"], size="1", color_scheme="gray"),
                 align="center",
                 width="100%",
             ),
             rx.heading(item["title"], size="3", weight="medium"),
+            
+            # Badge Badges
+            rx.hstack(
+                rx.badge(f"Sources: {item['sources'].to_string()}", color_scheme="green", variant="surface"),
+                rx.badge(f"Timing: {item['timing'].to_string()}", color_scheme="purple", variant="surface"),
+                rx.badge(f"Fluxes: {item['fluxes'].to_string()}", color_scheme="yellow", variant="surface"),
+                wrap="wrap",
+                spacing="2",
+            ),
+
+            # Expandable Inspection Drawer
+            rx.accordion.root(
+                rx.accordion.item(
+                    header=rx.text("🔍 View Governed Structured Metadata & Physics Tools Output", size="1", color_scheme="cyan"),
+                    content=rx.vstack(
+                        rx.code_block(item["raw_json_str"], language="json", can_copy=True),
+                        rx.text("Direct Attribution: The Astronomer's Telegram (astronomerstelegram.org)", size="1", color_scheme="gray", font_style="italic"),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    value="details",
+                ),
+                collapsible=True,
+                width="100%",
+            ),
             spacing="2",
             width="100%",
         ),
         variant="surface",
-        margin_bottom="0.5rem",
+        margin_bottom="0.6rem",
         width="100%",
     )
 
@@ -291,8 +351,26 @@ def index() -> rx.Component:
                     rx.vstack(
                         rx.card(
                             rx.vstack(
-                                rx.heading("Configure Alert Thresholds", size="3"),
-                                rx.text("Example: Monitor X-ray pulsars with a spin period detected at V <= 15 mag OR flux >= 100 mCrab", size="2", color_scheme="gray"),
+                                rx.hstack(
+                                    rx.heading("Configure Multi-Parameter Alert Trigger", size="4"),
+                                    rx.spacer(),
+                                    rx.hstack(
+                                        rx.text("Match Logic:", size="2", weight="bold"),
+                                        rx.radio_group(
+                                            ["OR (Match ANY)", "AND (Match ALL)"],
+                                            value=AppState.match_mode.apply(lambda m: "AND (Match ALL)" if m == "AND" else "OR (Match ANY)"),
+                                            on_change=lambda val: AppState.set_match_mode("AND" if "AND" in val else "OR"),
+                                            direction="row",
+                                        ),
+                                        spacing="2",
+                                        align="center",
+                                    ),
+                                    align="center",
+                                    width="100%",
+                                ),
+                                rx.text("Example: Monitor X-ray pulsars with a spin period detected at V <= 15 mag OR/AND flux >= 100 mCrab", size="2", color_scheme="gray"),
+                                
+                                # Sliders
                                 rx.text(f"Max Optical V-Band: {AppState.v_mag_threshold} mag", weight="medium"),
                                 rx.slider(value=[AppState.v_mag_threshold], min=10.0, max=22.0, step=0.5, on_change=AppState.set_v_mag),
                                 rx.text(f"Min Hard X-ray Flux: {AppState.mcrab_threshold} mCrab (20-60 keV)", weight="medium"),
@@ -304,30 +382,55 @@ def index() -> rx.Component:
                             margin_top="1rem",
                             width="100%",
                         ),
-                        rx.heading("🎯 Active Alert Trigger Matches", size="4", margin_top="1rem"),
+
+                        rx.heading(f"🎯 Active Deduplicated Trigger Matches ({AppState.alert_triggers.length()} Transients)", size="4", margin_top="1rem"),
+                        
                         rx.foreach(
                             AppState.alert_triggers,
                             lambda a: rx.card(
-                                rx.hstack(
-                                    rx.vstack(
-                                        rx.hstack(
-                                            rx.badge(f"ATel #{a['telegram_number']}", color_scheme="cyan"),
-                                            rx.heading(a["source_name"], size="3"),
-                                            rx.badge("Spin Period Detected", color_scheme="green"),
+                                rx.vstack(
+                                    rx.hstack(
+                                        rx.badge(f"ATel #{a['telegram_number']}", color_scheme="cyan", size="2"),
+                                        rx.heading(a["primary_name"], size="4"),
+                                        rx.badge(f"Type: {a['source_type']}", color_scheme="purple"),
+                                        rx.spacer(),
+                                        rx.badge("TRIGGER MATCH", color_scheme="red", variant="solid", size="3"),
+                                        rx.link(
+                                            rx.icon("external-link", size=16),
+                                            href=a["url"],
+                                            is_external=True,
+                                            color_scheme="cyan",
                                         ),
-                                        rx.text(a["title"], size="2", color_scheme="gray"),
-                                        rx.hstack(
-                                            rx.badge(f"Period: {a['period_seconds']} s ({a['period_ms']} ms)", color_scheme="purple"),
-                                            rx.badge(f"Band: {a['filter_or_band']}", color_scheme="yellow"),
-                                        ),
+                                        align="center",
+                                        width="100%",
                                     ),
-                                    rx.spacer(),
-                                    rx.badge("TRIGGER MATCH", color_scheme="red", variant="solid", size="3"),
-                                    align="center",
+                                    rx.text(a["title"], size="2", color_scheme="gray"),
+                                    
+                                    # Matched Criteria Badges (Deduplicated)
+                                    rx.vstack(
+                                        rx.text("Matched Conditions:", weight="bold", size="1"),
+                                        rx.hstack(
+                                            rx.foreach(
+                                                a["matched_reasons"],
+                                                lambda reason: rx.badge(reason, color_scheme="green", variant="surface")
+                                            ),
+                                            wrap="wrap",
+                                            spacing="2",
+                                        ),
+                                        spacing="1",
+                                    ),
+
+                                    # Measured Timing and Fluxes
+                                    rx.hstack(
+                                        rx.badge(f"Timing: {a['timing_signals'].to_string()}", color_scheme="purple", variant="soft"),
+                                        rx.badge(f"Fluxes: {a['measurements'].to_string()}", color_scheme="yellow", variant="soft"),
+                                        spacing="2",
+                                    ),
+                                    spacing="3",
                                     width="100%",
                                 ),
                                 variant="surface",
-                                margin_bottom="0.5rem",
+                                margin_bottom="0.8rem",
                                 width="100%",
                             )
                         ),
@@ -408,6 +511,12 @@ def index() -> rx.Component:
                                     ),
                                     rx.spacer(),
                                     rx.badge(f"Separation: {c['separation_arcmin']} arcmin", color_scheme="green", size="2"),
+                                    rx.link(
+                                        rx.icon("external-link", size=16),
+                                        href=c["url"],
+                                        is_external=True,
+                                        color_scheme="cyan",
+                                    ),
                                     align="center",
                                     width="100%",
                                 ),
