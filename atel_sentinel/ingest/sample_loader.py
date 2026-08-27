@@ -1,4 +1,4 @@
-"""Sample benchmark dataset of historical and real-world Astronomer's Telegrams for testing."""
+"""Sample benchmark dataset of historical, real-world, and emerging science Astronomer's Telegrams."""
 
 from typing import List
 from atel_sentinel.models.atel import ATelDocument
@@ -78,6 +78,36 @@ SAMPLE_ATELS: List[ATelDocument] = [
         Referenced ATels: ATel #10809, ATel #10815.
         """,
         url="https://www.astronomerstelegram.org/?read=11942"
+    ),
+    # Emerging Phenomena Cluster: Fast Blue Optical Transients (FBOTs)
+    ATelDocument(
+        telegram_number=11727,
+        title="ATLAS18qqn (AT2018cow): a fast-evolving, extremely luminous and blue optical transient",
+        published_at="2018-06-19 12:00:00 UTC",
+        authors=["S. J. Smartt", "D. E. Wright", "K. W. Smith"],
+        subjects=["Transients", "Optical", "Unclassified"],
+        raw_text="""
+        ATLAS discovery of AT2018cow (ATLAS18qqn) on 2018-06-16.24 at g = 14.7 mag.
+        Coordinates: RA = 16:16:00.28, Dec = +22:16:04.89 (J2000).
+        
+        The object rose by >4 magnitudes in under 2 days, showing unprecedented peak luminosity (M_V ~ -20.5) and an extremely blue, featureless continuum with expansion velocities exceeding 0.1c.
+        This transient does not match any standard Type Ia or core-collapse supernova template and represents an anomalous fast blue optical transient.
+        """,
+        url="https://www.astronomerstelegram.org/?read=11727"
+    ),
+    ATelDocument(
+        telegram_number=11737,
+        title="Spectroscopic and Swift UVOT follow-up of the fast luminous transient AT2018cow",
+        published_at="2018-06-20 20:30:00 UTC",
+        authors=["M. R. Drout", "D. Milisavljevic", "R. Margutti"],
+        subjects=["Transients", "UV", "Spectroscopy"],
+        raw_text="""
+        Swift/UVOT and Keck spectroscopy of the anomalous fast blue optical transient AT2018cow confirm UV-bright persistent emission and rapid spectral evolution.
+        The lightcurve decay rate is significantly faster than radioactive nickel-56 decay.
+        Strong millimeter and radio emission detected by ALMA and VLA suggest central engine driving or shock interaction with dense circumstellar material.
+        Referenced: ATel #11727.
+        """,
+        url="https://www.astronomerstelegram.org/?read=11737"
     )
 ]
 
