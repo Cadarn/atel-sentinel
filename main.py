@@ -1,4 +1,4 @@
-"""Main CLI entrypoint for ATel-Sentinel."""
+"""Main CLI entrypoint for ATel-Sentinel with timing signals and flux monitoring."""
 
 import asyncio
 from loguru import logger
@@ -9,9 +9,8 @@ from atel_sentinel.storage.graph_store import graph_builder
 
 
 async def main():
-    logger.info("🌌 Starting ATel-Sentinel Autonomous Pipeline...")
+    logger.info("🌌 Starting ATel-Sentinel Autonomous Pipeline with Standardized Timing & Flux Engine...")
     
-    # Load sample ATel dataset
     sample_telegrams = load_sample_atels()
     logger.info(f"Loaded {len(sample_telegrams)} benchmark telegrams for ingestion")
 
@@ -23,17 +22,34 @@ async def main():
         duckdb_store.save_extraction(extraction)
         graph_builder.add_extraction(extraction)
         
+        timing_list = [f"{t.signal_type}: {t.period_seconds}s ({t.frequency_hz} Hz)" if t.period_seconds else f"{t.signal_type}: DM={t.dispersion_measure_dm}" for obs in extraction.observations for t in obs.timing_signals]
+        flux_list = [f"{m.filter_or_band_name}: {m.apparent_magnitude} mag" if m.apparent_magnitude else f"{m.filter_or_band_name}: {m.flux_mcrab} mCrab" for obs in extraction.observations for m in obs.measurements]
+
         logger.info(f"-> Sources: {[s.primary_name for s in extraction.sources]}")
-        logger.info(f"-> Coordinates: {[(c.ra_deg, c.dec_deg, f'HP:{c.healpix_idx_nside64}') for c in extraction.coordinates]}")
-        logger.info(f"-> UAT Topics: {[t.name for t in extraction.topics.uat_concepts]}")
-        logger.info(f"-> Citations: {extraction.citations.referenced_atels}")
+        logger.info(f"-> Timing Signals: {timing_list}")
+        logger.info(f"-> Standardized Fluxes: {flux_list}")
+        logger.info(f"-> Coordinates: {[(c.ra_deg, c.dec_deg) for c in extraction.coordinates]}")
         print("-" * 70)
 
-    # Test spatial cone search
-    logger.info("🔭 Testing Spatial Cone Search at M101 / SN 2023ixf (RA=210.91°, Dec=+54.31°)...")
-    results = duckdb_store.query_cone_search(center_ra_deg=210.91, center_dec_deg=54.31, radius_arcmin=60.0)
-    for res in results:
-        logger.success(f"Matched Transient: {res['primary_name']} in ATel #{res['telegram_number']} (Separation: {res['separation_arcmin']} arcmin)")
+    # User Query Test:
+    # "Monitor X-ray pulsars that are detected, tell me their spin period but only if they've been detected brighter than 15 mag in V band or 100 mCrab in 20-60 keV"
+    logger.info("⚡ Executing User Complex Alert Rule Query:")
+    logger.info("   Criteria: Has Spin Period AND (V <= 15.0 mag OR Flux >= 100 mCrab)")
+    
+    alert_results = duckdb_store.query_pulsar_and_flux_alerts(
+        require_spin_period=True,
+        max_optical_v_mag=15.0,
+        min_mcrab_flux=100.0
+    )
+
+    for alert in alert_results:
+        logger.success(
+            f"🎯 TRIGGER MATCH: {alert['source_name']} in ATel #{alert['telegram_number']}\n"
+            f"   - Spin Period: {alert['period_seconds']} s ({alert['period_ms']} ms)\n"
+            f"   - Detected In: {alert['filter_or_band']} = {alert['apparent_magnitude'] or alert['flux_mcrab']} "
+            f"{'mag' if alert['apparent_magnitude'] else 'mCrab'}\n"
+            f"   - Title: {alert['title']}"
+        )
 
     logger.success(f"Pipeline complete! Knowledge Graph has {graph_builder.graph.number_of_nodes()} nodes and {graph_builder.graph.number_of_edges()} edges.")
 

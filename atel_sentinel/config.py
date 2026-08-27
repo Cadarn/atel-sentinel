@@ -10,10 +10,11 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: Optional[str] = None
     PRIMARY_MODEL: str = "gemini-3.7-flash"
     
-    # Local Fallback (Ollama Gemma 4)
+    # Local Fallback (Fast Gemma 4 E2B MLX model)
     OLLAMA_HOST: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "gemma4:12b-mlx"
+    OLLAMA_MODEL: str = "gemma4:e2b-mlx"
     ENABLE_LOCAL_FALLBACK: bool = True
+    LLM_TIMEOUT_SECONDS: float = 20.0
     
     # Storage Configuration
     DATA_DIR: Path = Path("data")

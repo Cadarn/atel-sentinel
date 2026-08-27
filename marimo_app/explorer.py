@@ -41,8 +41,8 @@ def __(mo):
 
 @app.cell
 def __(duckdb, settings):
-    # Connect to DuckDB
-    conn = duckdb.connect(str(settings.DUCKDB_PATH))
+    # Connect to DuckDB in read-only mode to allow concurrent background ingestion
+    conn = duckdb.connect(str(settings.DUCKDB_PATH), read_only=True)
     df_atels = conn.execute("SELECT telegram_number, title, published_at, model_used FROM atels ORDER BY telegram_number DESC").df()
     df_sources = conn.execute("SELECT source_id, telegram_number, primary_name, canonical_id, source_type, ra_deg, dec_deg, healpix_idx FROM sources").df()
     df_obs = conn.execute("SELECT telegram_number, event_type, facility, regime FROM observations").df()

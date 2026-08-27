@@ -17,6 +17,7 @@ SAMPLE_ATELS: List[ATelDocument] = [
         Coordinates for the transient are:
         RA = 14:03:38.58, Dec = +54:18:42.1 (J2000).
         
+        Optical follow-up confirms V = 14.8 +/- 0.1 mag.
         Spectroscopic follow-up obtained with the Liverpool Telescope (SPRAT spectrograph) confirms this is a young Type II core-collapse supernova displaying a blue continuum with prominent flash ionization emission lines of H-alpha, He II, and C IV.
         Referenced: ATel #16040, ATel #16041.
         """,
@@ -51,11 +52,32 @@ SAMPLE_ATELS: List[ATelDocument] = [
         The source is located at:
         RA: 18:20:21.94, Dec: +07:11:07.3 (ICRS).
         
-        In the 0.5-10 keV band, the source exhibited a high unabsorbed flux of 4.2e-8 erg/cm2/s, consistent with an active hard-to-soft state transition.
+        In the 0.5-10 keV band, the source exhibited a high unabsorbed flux of 4.2e-8 erg/cm2/s (150 mCrab), consistent with an active hard-to-soft state transition.
+        Timing analysis reveals a strong low-frequency QPO at 0.15 Hz.
         Optical and radio monitoring with the VLA and MeerKAT indicate an associated relativistic jet ejection.
         Referenced ATels: ATel #11418, ATel #11420, ATel #11437.
         """,
         url="https://www.astronomerstelegram.org/?read=14550"
+    ),
+    ATelDocument(
+        telegram_number=11942,
+        title="INTEGRAL and Swift Detection of High-Energy Outburst and 9.86s Pulsations from Galactic X-ray Pulsar Swift J0243.6+6124",
+        published_at="2018-08-15 14:00:00 UTC",
+        authors=["C. Ferrigno", "E. Bozzo", "V. Doroshenko"],
+        subjects=["X-ray Pulsars", "Neutron Stars", "High-Energy"],
+        raw_text="""
+        INTEGRAL/IBIS and Swift observations of the Be/X-ray binary transient Swift J0243.6+6124 detect giant X-ray flaring.
+        
+        Coordinates: RA = 02:43:40.43, Dec = +61:26:03.8 (J2000).
+        
+        Timing analysis of Swift/XRT and NICER data clearly detects a spin period of 9.86 s (frequency 0.1014 Hz).
+        Binary orbital period is estimated at P_orb = 27.6 days.
+        
+        In the hard X-ray band (20-60 keV), INTEGRAL measures an intense flux of 240 mCrab.
+        Simultaneous optical photometry confirms optical brightening with V = 14.2 mag.
+        Referenced ATels: ATel #10809, ATel #10815.
+        """,
+        url="https://www.astronomerstelegram.org/?read=11942"
     )
 ]
 

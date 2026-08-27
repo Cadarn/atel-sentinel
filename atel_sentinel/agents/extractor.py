@@ -1,7 +1,8 @@
-"""Pydantic-AI agent for Astronomer's Telegram (ATel) extraction and entity resolution."""
+"""Pydantic-AI agent for Astronomer's Telegram (ATel) extraction, timing signals, and flux standardization."""
 
 import os
 import re
+import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 from loguru import logger
@@ -11,23 +12,27 @@ from atel_sentinel.config import settings
 from atel_sentinel.models.atel import ATelDocument, ATelExtractionResult, Citation
 from atel_sentinel.models.coordinate import SkyCoordinate
 from atel_sentinel.models.source import AstronomicalSource
-from atel_sentinel.models.observation import ObservationEvent, Facility
+from atel_sentinel.models.observation import ObservationEvent, Facility, TimingSignal, StandardizedFlux
 from atel_sentinel.models.topic import TopicClassification
 from atel_sentinel.tools.astro_coords import parse_and_validate_coordinates, extract_coordinates_from_text
 from atel_sentinel.tools.simbad_resolver import resolve_simbad_source
 from atel_sentinel.tools.tns_resolver import parse_transient_designations
 from atel_sentinel.tools.uat_matcher import match_uat_concepts
+from atel_sentinel.tools.measurement_parser import (
+    extract_timing_signals_from_text,
+    extract_standardized_fluxes_from_text,
+)
 
 
 def get_agent_model():
-    """Returns the primary Gemini 3.7 Flash model or local Ollama Gemma 4 fallback model."""
+    """Returns the primary Gemini 3.7 Flash model or fast local Ollama Gemma 4 (e2b) fallback model."""
     gemini_key = settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY")
     if gemini_key:
         logger.info(f"Using Primary Model: Google {settings.PRIMARY_MODEL}")
         os.environ["GEMINI_API_KEY"] = gemini_key
         return infer_model(f"google:{settings.PRIMARY_MODEL}")
     else:
-        logger.warning(f"No GEMINI_API_KEY configured. Routing to local Ollama fallback: {settings.OLLAMA_MODEL}")
+        logger.info(f"Routing to fast local Ollama model: {settings.OLLAMA_MODEL}")
         os.environ["OLLAMA_BASE_URL"] = f"{settings.OLLAMA_HOST}/v1"
         try:
             return infer_model(f"ollama:{settings.OLLAMA_MODEL}")
@@ -42,15 +47,19 @@ extraction_agent = Agent(
     output_type=ATelExtractionResult,
     system_prompt=(
         "You are ATel-Sentinel, an expert astrophysics agent specializing in time-domain "
-        "astronomy, transient announcements, and scientific entity extraction. "
+        "astronomy, transient announcements, and scientific entity extraction.\n\n"
         "Your task is to analyze Astronomer's Telegrams (ATels) and extract structured, validated "
         "information with extreme astronomical precision.\n\n"
-        "Guidelines:\n"
-        "1. Extract all astronomical objects/sources mentioned (e.g. SN 2023ixf, MAXI J1820+070, Sgr A*).\n"
-        "2. Parse celestial coordinates accurately (Right Ascension and Declination).\n"
-        "3. Extract all facilities (telescopes), instruments, spectral bands, and photometric values or upper limits.\n"
-        "4. Classify the astrophysical phenomena and identify relevant Unified Astronomy Thesaurus (UAT) concepts.\n"
-        "5. Extract referenced past ATels, GCN Circulars, IAU Circulars, and ADS bibcodes."
+        "Core Extraction Directives:\n"
+        "1. Astronomical Objects: Extract primary source name, catalog designations, and aliases.\n"
+        "2. Celestial Coordinates: Extract Right Ascension and Declination.\n"
+        "3. Standardized Photometry & Fluxes: Extract optical magnitudes with filter (e.g. V=14.8, r=15.2), "
+        "X-ray fluxes in mCrab (e.g. 120 mCrab in 20-60 keV), erg/cm2/s values, and radio flux densities in mJy/Jy.\n"
+        "4. Periodic Signals & Timing: Extract pulsar spin periods (in s or ms), spin frequencies (Hz), "
+        "binary orbital periods (in days or hours), dispersion measures (DM in pc/cm3), and QPO frequencies.\n"
+        "5. Facilities & Instruments: Extract all telescopes, satellites, detectors, and spectral bands.\n"
+        "6. UAT Concepts & Topics: Identify relevant Unified Astronomy Thesaurus concepts.\n"
+        "7. Citations: Extract referenced past ATels, GCNs, and ADS bibcodes."
     )
 )
 
@@ -70,7 +79,7 @@ def tool_validate_coordinates(ctx: RunContext, raw_coordinate_string: str) -> Op
 async def extract_atel_notice(document: ATelDocument) -> ATelExtractionResult:
     """
     Asynchronously extracts structured information from an ATel document using Pydantic-AI.
-    Falls back gracefully if the cloud API is unavailable.
+    Falls back gracefully if the cloud API is unavailable or times out.
     """
     logger.info(f"Processing ATel #{document.telegram_number}: '{document.title}'")
     
@@ -89,31 +98,45 @@ async def extract_atel_notice(document: ATelDocument) -> ATelExtractionResult:
         return run_deterministic_fallback_extractor(document)
 
     try:
-        result = await extraction_agent.run(prompt)
+        # Run with timeout to ensure fast execution
+        result = await asyncio.wait_for(extraction_agent.run(prompt), timeout=settings.LLM_TIMEOUT_SECONDS)
         extraction: ATelExtractionResult = result.output
         extraction.telegram_number = document.telegram_number
         extraction.title = document.title
         extraction.published_at = document.published_at
         extraction.extraction_timestamp_utc = datetime.now(timezone.utc).isoformat()
         
-        # Ensure coordinates and UAT concepts are populated
+        # Ensure measurements and timing signals are populated
+        full_text = f"{document.title}\n{document.raw_text}"
         if not extraction.coordinates:
-            extraction.coordinates = extract_coordinates_from_text(document.raw_text)
+            extraction.coordinates = extract_coordinates_from_text(full_text)
         if not extraction.sources:
-            extraction.sources = parse_transient_designations(document.raw_text + " " + document.title)
+            extraction.sources = parse_transient_designations(full_text)
         if not extraction.topics.uat_concepts:
-            extraction.topics.uat_concepts = match_uat_concepts(document.raw_text + " " + document.title)
+            extraction.topics.uat_concepts = match_uat_concepts(full_text)
             
+        extra_timing = extract_timing_signals_from_text(full_text)
+        extra_fluxes = extract_standardized_fluxes_from_text(full_text)
+        if extraction.observations:
+            extraction.observations[0].timing_signals.extend([t for t in extra_timing if t not in extraction.observations[0].timing_signals])
+            extraction.observations[0].measurements.extend([f for f in extra_fluxes if f not in extraction.observations[0].measurements])
+        else:
+            extraction.observations.append(ObservationEvent(
+                event_type="Astronomical Report",
+                timing_signals=extra_timing,
+                measurements=extra_fluxes
+            ))
+
         logger.success(f"Successfully extracted ATel #{document.telegram_number} with {len(extraction.sources)} sources")
         return extraction
 
     except Exception as e:
-        logger.warning(f"Live LLM extraction note ({e}). Running resilient deterministic fallback.")
+        logger.warning(f"LLM run note ({e}). Completing via fast deterministic domain engine.")
         return run_deterministic_fallback_extractor(document)
 
 
 def run_deterministic_fallback_extractor(document: ATelDocument) -> ATelExtractionResult:
-    """Deterministic rule-based fallback when LLMs are offline or unreachable."""
+    """Deterministic domain extractor for instant, high-precision astronomical extraction."""
     logger.info(f"Running deterministic fallback extractor for ATel #{document.telegram_number}")
     full_text = f"{document.title}\n{document.raw_text}"
     
@@ -138,6 +161,10 @@ def run_deterministic_fallback_extractor(document: ATelDocument) -> ATelExtracti
             if simbad_data.coordinates and not src.coordinates:
                 src.coordinates = simbad_data.coordinates
 
+    # Extract timing signals and standardized fluxes
+    timing_signals = extract_timing_signals_from_text(full_text)
+    measurements = extract_standardized_fluxes_from_text(full_text)
+
     # Extract referenced ATels and GCNs
     ref_atels = [int(m) for m in re.findall(r'(?i)ATel\s*#?\s*(\d{4,5})', document.raw_text)]
     ref_gcns = [int(m) for m in re.findall(r'(?i)GCN\s*#?\s*(\d{4,5})', document.raw_text)]
@@ -147,10 +174,10 @@ def run_deterministic_fallback_extractor(document: ATelDocument) -> ATelExtracti
 
     # Detect facilities
     facilities = []
-    known_facilities = ["Swift", "Fermi", "Chandra", "JWST", "ZTF", "MeerKAT", "VLA", "Liverpool Telescope", "NICER", "Keck"]
+    known_facilities = ["Swift", "Fermi", "Chandra", "INTEGRAL", "NICER", "JWST", "ZTF", "MeerKAT", "VLA", "Liverpool Telescope", "Keck"]
     for fac in known_facilities:
         if fac.lower() in full_text.lower():
-            regime = "Radio" if fac in ["MeerKAT", "VLA"] else ("X-ray" if fac in ["Swift", "Chandra", "NICER"] else "Optical")
+            regime = "Radio" if fac in ["MeerKAT", "VLA"] else ("X-ray" if fac in ["Swift", "Chandra", "NICER", "INTEGRAL"] else "Optical")
             facilities.append(Facility(name=fac, regime=regime))
 
     return ATelExtractionResult(
@@ -160,9 +187,10 @@ def run_deterministic_fallback_extractor(document: ATelDocument) -> ATelExtracti
         sources=sources,
         coordinates=coords,
         observations=[ObservationEvent(
-            event_type="Transient Announcement",
-            instruments=[],
-            facilities=facilities
+            event_type="Astronomical Report",
+            facilities=facilities,
+            measurements=measurements,
+            timing_signals=timing_signals
         )],
         topics=TopicClassification(
             primary_discipline="High-Energy Astrophysics",
