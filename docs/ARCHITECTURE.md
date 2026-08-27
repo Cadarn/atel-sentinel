@@ -1,134 +1,125 @@
 # ATel-Sentinel: Technical Architecture Specification
 
-## 1. Executive Summary
-
-**ATel-Sentinel** is an autonomous background multi-agent system designed for time-domain astrophysics and scientific literature intelligence. It addresses the challenge of unstructured text notices ([The Astronomer's Telegram](https://www.astronomerstelegram.org/)), disjointed astronomical naming catalogs, and the need for longitudinal topic and emerging science discovery.
-
 ---
 
-## 2. Core Architecture & Component Interactions
+## 1. System Overview & The Triad Interface
+
+ATel-Sentinel employs a decoupled, multi-interface architecture where a single **FastAPI Service Gateway** manages the central connection pool and WebSocket streaming, while users and services interact via their preferred interface:
 
 ```mermaid
-flowchart TB
+graph TD
     subgraph Data Ingestion
-        A1[ATel Live RSS Feed] --> B1[Async RSS Poller]
-        A2[Historical ATel Archive] --> B2[Batch Ingestion Worker]
-        A3[NASA ADS Dataset] --> B3[Literature Ingestion Worker]
+        LIVE[Live ATel RSS Stream]
+        ADS[NASA ADS Archive]
+        BENCH[Benchmark Samples]
     end
 
-    subgraph Agentic Orchestration [Google Ecosystem & Pydantic-AI]
-        C1[Agent Controller / Router]
-        D1[Primary: Gemini 3.7 Flash]
-        D2[Fallback / Local: Ollama Gemma]
-        E1[ATel Structured Extractor Agent]
-        E2[Emerging Topic Discovery Agent]
+    subgraph Core Agent Engine
+        EXTRACT[Pydantic-AI Extractor<br/>Gemini 3.7 Flash / Gemma 4]
+        ASTRO[Astropy & SIMBAD Tool Suite]
+        ETD[Emerging Topic Discovery Engine]
     end
 
-    subgraph Domain Tools [Astronomical Verification & Resolvers]
-        F1[SIMBAD / CDS Sesame Tool]
-        F2[TNS Transient Resolver Tool]
-        F3[Astropy SkyCoord & HEALPix Tool]
-        F4[UAT Semantic Matcher Tool]
+    subgraph Gateway & Persistence
+        API[FastAPI Backend Gateway<br/>REST & WebSockets]
+        DUCK[(DuckDB Analytical Store)]
+        GRAPH[(NetworkX Knowledge Graph)]
     end
 
-    subgraph Storage Layer
-        G1[(DuckDB OLAP & Vector Store)]
-        G2[(Neo4j / NetworkX Graph Store)]
+    subgraph Triad Interfaces
+        CLI[🖥️ Typer CLI Interface]
+        REFLEX[🌐 Reflex Full-Stack Web App]
+        MARIMO[📓 Marimo Scientific Explorer]
     end
 
-    subgraph Application & Delivery
-        H1[Streamlit Explorer Dashboard]
-        H2[Alert Dispatcher / Webhook]
-        H3[FastAPI Query Service]
-    end
+    LIVE --> API
+    ADS --> API
+    BENCH --> API
+    API --> EXTRACT
+    EXTRACT --> ASTRO
+    EXTRACT --> DUCK
+    EXTRACT --> GRAPH
+    DUCK --> ETD
+    ETD --> GRAPH
 
-    B1 --> C1
-    B2 --> C1
-    B3 --> C1
-    C1 --> D1
-    C1 -. Fallback .-> D2
-    D1 --> E1
-    D2 --> E1
-    
-    E1 <--> F1
-    E1 <--> F2
-    E1 <--> F3
-    E1 <--> F4
-    
-    E1 --> G1
-    E1 --> G2
-    
-    G1 --> E2
-    E2 --> G2
-    
-    G2 --> H1
-    G1 --> H1
-    G2 --> H2
-    G1 --> H3
+    API <-->|HTTP / Subcommands| CLI
+    API <-->|WebSockets & REST| REFLEX
+    DUCK <-->|Read-Only Queries| MARIMO
 ```
 
 ---
 
-## 3. Detailed Component Breakdown
+## 2. AI Governance & Neuro-Symbolic Extraction Pipeline
 
-### 3.1 Model Orchestration & Dual-Routing
-- **Primary Model**: `gemini-3.7-flash` via Google GenAI SDK and Pydantic-AI. Handles high-speed, structured extraction with complex nested Pydantic schemas.
-- **Local Fallback Model**: `gemma` via Ollama (e.g. `gemma2:9b` / `gemma2:2b` or future versions). Ensures the background agent can run in air-gapped or zero-cost environments on edge Linux servers.
-- **Automatic Fallback Circuit**: If the Gemini API reaches rate limits or network dropouts, requests route dynamically to the local Ollama instance with identical schema enforcement.
+To eliminate hallucinations in scientific literature parsing, all physical quantities and catalog lookups are delegated to **deterministic Astropy and CDS tools**:
 
-### 3.2 Astronomical Extraction & Domain Tools
-- **`simbad_resolver`**: Uses `astroquery.simbad` to query CDS Sesame, finding all catalog aliases (`M82`, `NGC 3034`, `Cigar Galaxy`), morphological types, and canonical identifiers.
-- **`tns_resolver`**: Interrogates the IAU Transient Name Server (TNS) for optical transients and supernovae (e.g. mapping `AT2024abc` $\leftrightarrow$ `SN 2024abc`).
-- **`astro_coords`**: Converts sexagesimal strings (`12h 30m 45.2s`, `+01d 23m 45s`) to decimal degrees, computes HEALPix spatial indices (NSIDE=64/128), and calculates angular separation.
-- **`uat_matcher`**: Maps document content against the hierarchical **Unified Astronomy Thesaurus (UAT)** (~2,000 concepts).
+```mermaid
+sequenceDiagram
+    participant Doc as Unstructured ATel Text
+    participant Agent as Pydantic-AI Extractor (Gemini 3.7 Flash / Gemma 4)
+    participant Astropy as Astropy & SIMBAD Tool Suite
+    participant Store as DuckDB & Knowledge Graph
 
-### 3.3 Emerging Topic Discovery (ETD)
-- **Problem**: New phenomena emerge before journal keywords or UAT concepts exist (e.g., Fast Radio Bursts, Kilonovae, Odd Radio Circles).
-- **Mechanism**:
-  1. Computes dense embeddings ($d=768$) for ingested titles and abstracts.
-  2. Calculates the *semantic residual vector* against known UAT concept centroids: $\mathbf{r} = \mathbf{v} - \text{Proj}_{\text{UAT}}(\mathbf{v})$.
-  3. Runs streaming **HDBSCAN** density clustering on residuals with a temporal sliding window.
-  4. Dispatches cohesive clusters to Gemini/Gemma to synthesize candidate topic names, acronyms, and parent classifications.
-
-### 3.4 Hybrid Storage Engine
-- **DuckDB**: Embedded, high-throughput analytical columnar storage for tabular metadata, vector embeddings, and time-series trend analysis.
-- **Knowledge Graph (NetworkX / Neo4j)**: Preserves relational topology between:
-  - `ATel` $\to$ `[:REPORTS_ON]` $\to$ `AstronomicalSource`
-  - `AstronomicalSource` $\to$ `[:HAS_ALIAS]` $\to$ `Alias`
-  - `ATel` $\to$ `[:OBSERVED_WITH]` $\to$ `Facility / Instrument`
-  - `ATel` $\to$ `[:TAGGED_WITH]` $\to$ `Topic (UAT / Emerging)`
-  - `ATel` $\to$ `[:REFERENCES]` $\to$ `Past ATels / NASA ADS Papers`
+    Doc->>Agent: "Detected 12.4 Jy at 1284 MHz, P=3.61ms, z=0.005"
+    Agent->>Astropy: tool_convert_units(1284, "MHz", "GHz")
+    Astropy-->>Agent: 1.284 GHz
+    Agent->>Astropy: tool_standardize_timing(3.61, "ms")
+    Astropy-->>Agent: {period_s: 0.00361, freq_hz: 277.0}
+    Agent->>Astropy: tool_calculate_luminosity(1e-11, 0.005)
+    Astropy-->>Agent: {d_L: 22.24 Mpc, L: 5.918e+41 erg/s}
+    Agent->>Astropy: tool_resolve_source_aliases("M101")
+    Astropy-->>Agent: Canonical 'M 101' + 24 catalog aliases
+    Agent->>Store: Persist Governed Schema & Update Graph
+```
 
 ---
 
-## 4. Deployment Topology on Google Cloud Run
+## 3. Emerging Topic Discovery (ETD) Engine
 
+The ETD engine detects new astrophysics phenomena before standard taxonomies establish formal keywords:
+
+```mermaid
+graph LR
+    subgraph 1. Semantic Projection
+        V[Doc Embedding v] --> PROJ[UAT Subspace Proj_UAT]
+        UAT[UAT Centroids c_k] --> PROJ
+    end
+
+    subgraph 2. Residual Divergence
+        PROJ --> RES["Residual: r = v - Proj_UAT"]
+        RES --> NOV[Novelty Score S_novel]
+    end
+
+    subgraph 3. Density Clustering
+        NOV -->|S_novel >= 0.35| CLUST[Cosine Agglomerative Clustering]
+    end
+
+    subgraph 4. Concept Synthesis
+        CLUST -->|Cluster Size N >= 2| SYNTH[Concept Synthesizer Agent<br/>Gemini 3.7 Flash / Gemma 4]
+        SYNTH --> NEW_TOPIC[💡 New Concept: FBOTs / ORCs]
+    end
+
+    NEW_TOPIC --> GRAPH_NODE[(Knowledge Graph Node)]
 ```
-                   Internet / Web Users / Alert Hooks
-                                   │
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │       Google Cloud Run        │
-                   │   Container (Python 3.11)     │
-                   │                               │
-                   │  ┌─────────────────────────┐  │
-                   │  │   Streamlit Web UI      │  │
-                   │  │   & FastAPI Endpoints   │  │
-                   │  └────────────┬────────────┘  │
-                   │               │               │
-                   │  ┌────────────▼────────────┐  │
-                   │  │  Background RSS Worker  │  │
-                   │  │  & Pydantic-AI Engine   │  │
-                   │  └────────────┬────────────┘  │
-                   │               │               │
-                   │  ┌────────────▼────────────┐  │
-                   │  │ DuckDB + Graph Storage  │  │
-                   │  └─────────────────────────┘  │
-                   └───────────────┬───────────────┘
-                                   │ Calls
-                                   ▼
-                   ┌───────────────────────────────┐
-                   │    Google Gemini 3.7 Flash    │
-                   │   & CDS / SIMBAD / TNS APIs   │
-                   └───────────────────────────────┘
+
+---
+
+## 4. Multi-Service DuckDB Concurrency Strategy
+
+```mermaid
+graph TD
+    subgraph Master Writer Process
+        FASTAPI[FastAPI Service Daemon]
+        DUCK_RW[(DuckDB Read-Write Connection Pool)]
+        FASTAPI --> DUCK_RW
+    end
+
+    subgraph External Clients
+        CLI_CLIENT[Typer CLI / Cron Ingestion] -->|HTTP POST| FASTAPI
+        REFLEX_CLIENT[Reflex Web Frontend] -->|WebSocket Stream| FASTAPI
+    end
+
+    subgraph Analytical Readers
+        MARIMO_APP[Marimo Scientific Notebook] -.->|Read-Only Connection| DUCK_RW
+    end
 ```

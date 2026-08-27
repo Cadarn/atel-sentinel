@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "atel-sentinel"
 version = "0.1.0"
@@ -9,6 +13,7 @@ dependencies = [
     "astroquery>=0.4.11",
     "beautifulsoup4>=4.15.0",
     "duckdb>=1.5.5",
+    "fastapi>=0.115.0",
     "feedparser>=6.0.14",
     "google-adk>=1.1.1",
     "google-genai>=2.20.0",
@@ -24,7 +29,15 @@ dependencies = [
     "rich>=15.0.0",
     "scikit-learn>=1.9.0",
     "streamlit>=1.62.0",
+    "typer>=0.15.0",
+    "uvicorn>=0.34.0",
 ]
+
+[project.scripts]
+atel-sentinel = "atel_sentinel.cli:app"
 
 [tool.setuptools.packages.find]
 include = ["atel_sentinel*"]
+
+[tool.uv]
+package = true

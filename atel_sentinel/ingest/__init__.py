@@ -1,6 +1,6 @@
-"""Export ingestion modules for ATel-Sentinel."""
+"""Ingestion modules for ATel-Sentinel."""
 
-from atel_sentinel.ingest.rss_poller import ATelRSSPoller
-from atel_sentinel.ingest.sample_loader import load_sample_atels, SAMPLE_ATELS
+from atel_sentinel.ingest.sample_loader import load_sample_atels
+from atel_sentinel.ingest.rss_poller import poll_recent_telegrams
 
-__all__ = ["ATelRSSPoller", "load_sample_atels", "SAMPLE_ATELS"]
+__all__ = ["load_sample_atels", "poll_recent_telegrams"]

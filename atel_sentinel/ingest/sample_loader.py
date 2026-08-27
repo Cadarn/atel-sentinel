@@ -79,7 +79,6 @@ SAMPLE_ATELS: List[ATelDocument] = [
         """,
         url="https://www.astronomerstelegram.org/?read=11942"
     ),
-    # Emerging Phenomena Cluster: Fast Blue Optical Transients (FBOTs)
     ATelDocument(
         telegram_number=11727,
         title="ATLAS18qqn (AT2018cow): a fast-evolving, extremely luminous and blue optical transient",

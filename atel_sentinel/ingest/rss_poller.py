@@ -1,73 +1,62 @@
-"""Asynchronous live RSS feed poller for The Astronomer's Telegram (ATel)."""
+"""Live ATel RSS feed poller and scraper."""
 
 import re
-import asyncio
-from typing import List, Optional, Any
+from typing import List
 from loguru import logger
-import httpx
 import feedparser
+import httpx
 from bs4 import BeautifulSoup
 from atel_sentinel.config import settings
 from atel_sentinel.models.atel import ATelDocument
 
 
-class ATelRSSPoller:
-    def __init__(self, rss_url: Optional[str] = None):
-        self.rss_url = rss_url or settings.ATEL_RSS_URL
-        self.base_url = settings.ATEL_BASE_URL
-        self._seen_telegrams = set()
+async def fetch_full_telegram_text(url: str) -> str:
+    """Fetches the full HTML text of an individual ATel and extracts the clean body."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(url)
+            if response.status_code == 200:
+                soup = BeautifulSoup(response.text, "html.parser")
+                body = soup.find("div", {"id": "telegram"}) or soup.find("body")
+                return body.get_text(separator="\n").strip() if body else ""
+    except Exception as e:
+        logger.warning(f"Failed to scrape full text from {url}: {e}")
+    return ""
 
-    async def fetch_latest_feed(self) -> List[ATelDocument]:
-        """Fetches the latest ATel RSS feed and retrieves full telegram contents."""
-        logger.info(f"Polling ATel RSS feed from: {self.rss_url}")
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            try:
-                response = await client.get(self.rss_url)
-                response.raise_for_status()
-                feed = feedparser.parse(response.text)
-                
-                documents = []
-                for entry in feed.entries:
-                    doc = await self._parse_feed_entry(entry, client)
-                    if doc and doc.telegram_number not in self._seen_telegrams:
-                        self._seen_telegrams.add(doc.telegram_number)
-                        documents.append(doc)
 
-                logger.info(f"Discovered {len(documents)} new ATels from RSS feed")
-                return documents
-            except Exception as e:
-                logger.error(f"Failed to fetch or parse ATel RSS feed: {e}")
-                return []
+async def poll_recent_telegrams(limit: int = 5) -> List[ATelDocument]:
+    """Polls the latest Astronomer's Telegram RSS feed."""
+    logger.info(f"Polling live ATel RSS feed: {settings.ATEL_RSS_URL}")
+    feed = feedparser.parse(settings.ATEL_RSS_URL)
+    
+    if not feed.entries:
+        logger.warning("No entries retrieved from ATel RSS feed")
+        return []
 
-    async def _parse_feed_entry(self, entry: Any, client: httpx.AsyncClient) -> Optional[ATelDocument]:
-        """Parses an individual RSS entry and scrapes the full body text."""
+    documents: List[ATelDocument] = []
+    for entry in feed.entries[:limit]:
         title = entry.get("title", "")
+        match = re.search(r"ATel\s*#?(\d+)", title)
+        telegram_num = int(match.group(1)) if match else 0
         link = entry.get("link", "")
+        summary = entry.get("summary", "")
         published = entry.get("published", "")
         
-        match = re.search(r'ATel\s*#?\s*(\d+)', title, re.IGNORECASE) or re.search(r'read=(\d+)', link)
-        if not match:
-            return None
-        
-        telegram_number = int(match.group(1))
-        
-        raw_text = entry.get("summary", "")
-        try:
-            full_page = await client.get(link)
-            if full_page.status_code == 200:
-                soup = BeautifulSoup(full_page.text, "html.parser")
-                body_elem = soup.find("div", {"id": "telegram"}) or soup.find("body")
-                if body_elem:
-                    raw_text = body_elem.get_text(separator="\n").strip()
-        except Exception as e:
-            logger.debug(f"Could not scrape full page for ATel #{telegram_number}: {e}")
+        # Scrape full text if link available
+        full_text = await fetch_full_telegram_text(link) if link else summary
+        if not full_text:
+            full_text = summary
 
-        return ATelDocument(
-            telegram_number=telegram_number,
+        doc = ATelDocument(
+            telegram_number=telegram_num,
             title=title,
             published_at=published,
             authors=[],
             subjects=[],
-            raw_text=raw_text,
+            raw_text=full_text,
             url=link
         )
+        documents.append(doc)
+
+    logger.info(f"Retrieved {len(documents)} telegrams from live RSS")
+    return documents
