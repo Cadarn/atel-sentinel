@@ -75,16 +75,15 @@ class AppState(rx.State):
         except Exception as e:
             self.status_message = f"Note: {e}"
 
-    def run_ingest_samples(self):
-        """Ingests benchmark notices."""
+    async def run_ingest_samples(self):
+        """Ingests benchmark notices asynchronously."""
         self.is_processing = True
         self.status_message = "Ingesting benchmark transient notices via Pydantic-AI & Astropy..."
         yield
 
         docs = load_sample_atels()
         for doc in docs:
-            # Synchronous wrapper for event handler
-            extraction = asyncio.run(extract_atel_notice(doc))
+            extraction = await extract_atel_notice(doc)
             duckdb_store.save_extraction(extraction)
             graph_builder.add_extraction(extraction)
 
@@ -92,14 +91,14 @@ class AppState(rx.State):
         self.is_processing = False
         self.status_message = f"✓ Successfully indexed {len(docs)} notices into DuckDB & Knowledge Graph"
 
-    def run_emerging_topic_scan(self):
-        """Runs the Emerging Topic Discovery engine."""
+    async def run_emerging_topic_scan(self):
+        """Runs the Emerging Topic Discovery engine asynchronously."""
         self.is_processing = True
         self.status_message = "Analyzing semantic residuals and clustering novel physics..."
         yield
 
         docs = load_sample_atels()
-        candidates = asyncio.run(trend_engine.discover_emerging_topics(docs))
+        candidates = await trend_engine.discover_emerging_topics(docs)
         self.emerging_topics = [c.model_dump() for c in candidates]
         self.total_emerging_topics = len(self.emerging_topics)
         
@@ -434,12 +433,5 @@ def index() -> rx.Component:
     )
 
 
-app = rx.App(
-    theme=rx.theme(
-        appearance="dark",
-        has_background=True,
-        radius="medium",
-        accent_color="cyan",
-    )
-)
+app = rx.App()
 app.add_page(index, title="ATel-Sentinel • Autonomous Astronomy Agent")
