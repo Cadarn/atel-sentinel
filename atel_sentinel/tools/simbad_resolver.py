@@ -11,6 +11,48 @@ from atel_sentinel.tools.astro_coords import parse_and_validate_coordinates
 _SIMBAD_CACHE: Dict[str, Optional[AstronomicalSource]] = {}
 
 
+SIMBAD_OTYPE_MAP = {
+    "LXB": "LMXB (Low-Mass X-ray Binary)",
+    "HXB": "HMXB (High-Mass X-ray Binary)",
+    "XRB": "X-ray Binary",
+    "XB*": "X-ray Binary Candidate",
+    "SN": "Supernova",
+    "SN*": "Supernova Candidate",
+    "Candidate_SN*": "Supernova Candidate",
+    "Psr": "Pulsar",
+    "Pulsar": "Pulsar",
+    "X": "X-ray Source",
+    "gam": "Gamma-ray Source",
+    "rad": "Radio Source",
+    "AGN": "Active Galactic Nucleus (AGN)",
+    "QSO": "Quasar (QSO)",
+    "Seyfert": "Seyfert Galaxy",
+    "Seyfert_1": "Seyfert 1 Galaxy",
+    "Seyfert_2": "Seyfert 2 Galaxy",
+    "BLLac": "BL Lacertae Object",
+    "Blazar": "Blazar",
+    "Nova": "Classical Nova",
+    "CatRV*": "Cataclysmic Variable",
+    "CV*": "Cataclysmic Variable",
+    "Star": "Stellar Source",
+    "V*": "Variable Star",
+    "EB*": "Eclipsing Binary",
+    "BH": "Black Hole",
+    "Candidate_BH*": "Black Hole Candidate",
+    "TDE": "Tidal Disruption Event",
+    "FRB": "Fast Radio Burst",
+    "GRB": "Gamma-Ray Burst",
+}
+
+
+def standardize_simbad_otype(raw_otype: str) -> str:
+    """Normalizes raw SIMBAD otype shorthand codes into standard astrophysics acronyms and names."""
+    if not raw_otype or raw_otype == "--":
+        return "Astronomical Transient"
+    stripped = raw_otype.strip()
+    return SIMBAD_OTYPE_MAP.get(stripped, SIMBAD_OTYPE_MAP.get(stripped.replace("*", ""), stripped))
+
+
 def resolve_simbad_source(source_name: str, timeout: int = 6) -> Optional[AstronomicalSource]:
     """
     Queries SIMBAD for an astronomical identifier.
@@ -38,7 +80,8 @@ def resolve_simbad_source(source_name: str, timeout: int = 6) -> Optional[Astron
 
         row = result_table[0]
         canonical_id = str(row['main_id']).strip()
-        otype = str(row['otype']).strip() if 'otype' in result_table.colnames and str(row['otype']) != '--' else "Astronomical Source"
+        raw_otype = str(row['otype']).strip() if 'otype' in result_table.colnames and str(row['otype']) != '--' else "Astronomical Transient"
+        otype = standardize_simbad_otype(raw_otype)
         
         # Parse aliases
         aliases_list: List[SourceAlias] = [

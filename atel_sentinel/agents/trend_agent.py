@@ -15,6 +15,8 @@ from atel_sentinel.models.topic import EmergingTopicCandidate
 from atel_sentinel.models.atel import ATelDocument
 from atel_sentinel.tools.embedder import astro_embedder
 from atel_sentinel.tools.uat_matcher import CANONICAL_UAT_CONCEPTS
+from atel_sentinel.storage.lancedb_store import lancedb_store
+from atel_sentinel.storage.memgraph_store import memgraph_store
 
 # Custom astronomy domain stop words to filter boilerplate metadata
 ASTRO_STOP_WORDS = [
@@ -121,6 +123,16 @@ class EmergingTopicDiscoveryEngine:
             residuals.append(r)
             novelties.append(nov)
             nearest_parent_map[idx] = parents
+            
+            # Persist residual vector to LanceDB
+            lancedb_store.index_residual(
+                telegram_number=documents[idx].telegram_number,
+                title=documents[idx].title,
+                novelty_score=nov,
+                residual_vector=r,
+                nearest_parents=parents
+            )
+            
             if nov >= self.novelty_threshold:
                 high_novelty_indices.append(idx)
 
@@ -170,6 +182,7 @@ class EmergingTopicDiscoveryEngine:
             candidate = await self._synthesize_concept(cluster_docs, key_terms, avg_novelty, common_parents)
             if candidate:
                 candidates.append(candidate)
+                memgraph_store.sync_emerging_topic(candidate)
 
         return candidates
 

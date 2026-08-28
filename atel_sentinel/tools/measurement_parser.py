@@ -53,7 +53,7 @@ def extract_timing_signals_from_text(text: str) -> List[TimingSignal]:
             pass
 
     # 3. Dispersion Measure (DM) for FRBs / Pulsars
-    dm_matches = re.findall(r'(?i)(?:dispersion\s+measure|DM)\s*(?:\(DM\))?\s*[:=~]?\s*(\d+(?:\.\d+)?)\s*(?:pc[\s/]*cm[\^3]*-3|pc/cm3|pc\s*cm\^-3)?', text)
+    dm_matches = re.findall(r'(?i)(?:dispersion\s+measure|DM)\s*(?:\(DM\))?\s*(?:of|is|at|[:=~])?\s*(\d+(?:\.\d+)?)\s*(?:pc[\s/]*cm[\^3]*-3|pc/cm3|pc\s*cm\^-3)?', text)
     for val_str in dm_matches:
         try:
             val = float(val_str)
