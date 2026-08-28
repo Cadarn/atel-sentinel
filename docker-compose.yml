@@ -1,0 +1,16 @@
+services:
+  memgraph:
+    image: memgraph/memgraph-platform:latest
+    container_name: atel-sentinel-memgraph
+    ports:
+      - "7687:7687"  # Bolt protocol for Cypher queries
+      - "3000:3000"  # Memgraph Lab web UI (Graph visualization & Cypher console)
+    environment:
+      - MEMGRAPH_USER=
+      - MEMGRAPH_PASSWORD=
+    volumes:
+      - memgraph-data:/var/lib/memgraph
+    restart: unless-stopped
+
+volumes:
+  memgraph-data:

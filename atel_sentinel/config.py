@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     # Storage Configuration
     DATA_DIR: Path = Path("data")
     DUCKDB_PATH: Path = Path("data/atel_sentinel.duckdb")
+    LANCEDB_URI: Path = Path("data/lancedb")
+    
+    # Memgraph In-Memory Knowledge Graph Configuration
+    MEMGRAPH_HOST: str = "localhost"
+    MEMGRAPH_PORT: int = 7687
+    MEMGRAPH_USER: str = ""
+    MEMGRAPH_PASSWORD: str = ""
+    ENABLE_MEMGRAPH_SYNC: bool = True
     
     # Ingestion Configuration
     ATEL_RSS_URL: str = "https://www.astronomerstelegram.org/?rss"

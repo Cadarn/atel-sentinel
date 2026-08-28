@@ -62,7 +62,7 @@ class KnowledgeGraphBuilder:
         logger.debug(f"Graph updated. Total nodes: {self.graph.number_of_nodes()}, edges: {self.graph.number_of_edges()}")
 
     def to_cytoscape_json(self) -> List[Dict[str, Any]]:
-        """Converts graph to Cytoscape/Vis.js compatible JSON format for Reflex & Streamlit frontends."""
+        """Converts graph to Cytoscape/Vis.js compatible JSON format."""
         elements = []
         for node, data in self.graph.nodes(data=True):
             elements.append({
@@ -82,5 +82,35 @@ class KnowledgeGraphBuilder:
             })
         return elements
 
+    def hydrate_from_duckdb(self):
+        """Rebuilds the in-memory knowledge graph from persisted DuckDB raw_json extractions.
+
+        This ensures the graph survives process restarts and is available to
+        external consumers like the Marimo scientific explorer.
+        """
+        import json
+        import duckdb
+        from atel_sentinel.config import settings
+
+        try:
+            with duckdb.connect(str(settings.DUCKDB_PATH), read_only=True) as conn:
+                rows = conn.execute("SELECT raw_json FROM atels WHERE raw_json IS NOT NULL").fetchall()
+
+            if not rows:
+                return
+
+            for (raw_json_str,) in rows:
+                try:
+                    data = json.loads(raw_json_str)
+                    extraction = ATelExtractionResult.model_validate(data)
+                    self.add_extraction(extraction)
+                except Exception:
+                    continue
+
+            logger.info(f"Hydrated knowledge graph from DuckDB: {self.graph.number_of_nodes()} nodes, {self.graph.number_of_edges()} edges")
+        except Exception as e:
+            logger.debug(f"Graph hydration skipped (DuckDB may be empty): {e}")
+
 
 graph_builder = KnowledgeGraphBuilder()
+graph_builder.hydrate_from_duckdb()

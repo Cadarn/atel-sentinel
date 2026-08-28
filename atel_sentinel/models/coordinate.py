@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 
 class SkyCoordinate(BaseModel):
-    raw_text: str = Field(description="Original coordinate string from text, e.g. 'RA 12:34:56.7, Dec +10:20:30'")
+    raw_text: Optional[str] = Field(default="", description="Original coordinate string from text, e.g. 'RA 12:34:56.7, Dec +10:20:30'")
     ra_sexagesimal: Optional[str] = Field(default=None, description="Right Ascension in HH:MM:SS.ss format")
     dec_sexagesimal: Optional[str] = Field(default=None, description="Declination in +DD:MM:SS.s format")
     ra_deg: Optional[float] = Field(default=None, description="Right Ascension in decimal degrees (0 to 360)")
