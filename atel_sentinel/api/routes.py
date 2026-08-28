@@ -9,11 +9,13 @@ from atel_sentinel.config import settings
 from atel_sentinel.models.atel import ATelExtractionResult
 from atel_sentinel.models.topic import EmergingTopicCandidate
 from atel_sentinel.ingest.sample_loader import load_sample_atels
-from atel_sentinel.ingest.rss_poller import poll_recent_telegrams
+from atel_sentinel.ingest.rss_poller import poll_recent_telegrams, ingest_live_feed
 from atel_sentinel.agents.extractor import extract_atel_notice
 from atel_sentinel.agents.trend_agent import trend_engine
 from atel_sentinel.storage.duckdb_store import duckdb_store
 from atel_sentinel.storage.graph_store import graph_builder
+from atel_sentinel.storage.lancedb_store import lancedb_store
+from atel_sentinel.storage.memgraph_store import memgraph_store
 from atel_sentinel.api.websocket_manager import ws_manager
 
 router = APIRouter()
@@ -138,6 +140,47 @@ async def get_graph_stats() -> Dict[str, Any]:
         "total_edges": g.number_of_edges(),
         "node_breakdown": node_types
     }
+
+
+@router.get("/api/v1/search/semantic")
+async def semantic_search(
+    q: str = Query(..., description="Natural language semantic search query"),
+    limit: int = Query(5, description="Number of results to return")
+) -> List[Dict[str, Any]]:
+    """Performs dense vector semantic search over all indexed ATels via LanceDB."""
+    return lancedb_store.semantic_search(query=q, limit=limit)
+
+
+@router.post("/api/v1/graph/cypher")
+async def execute_cypher(
+    payload: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Executes a Cypher query against Memgraph."""
+    query = payload.get("query", "")
+    params = payload.get("parameters", {})
+    if not query:
+        return {"error": "Query cannot be empty", "records": []}
+    
+    records = memgraph_store.execute_cypher(query, params)
+    return {"query": query, "count": len(records), "records": records}
+
+
+@router.get("/api/v1/graph/export/cypher")
+async def export_cypher_script() -> Dict[str, Any]:
+    """Generates a complete standalone Cypher script for Memgraph Lab."""
+    import json
+    with duckdb.connect(str(settings.DUCKDB_PATH), read_only=True) as conn:
+        rows = conn.execute("SELECT raw_json FROM atels WHERE raw_json IS NOT NULL").fetchall()
+    
+    extractions = []
+    for (r_json,) in rows:
+        try:
+            extractions.append(ATelExtractionResult.model_validate(json.loads(r_json)))
+        except Exception:
+            pass
+            
+    script = memgraph_store.export_cypher_script(extractions)
+    return {"cypher_script": script, "atels_exported": len(extractions)}
 
 
 @router.websocket("/ws/telegrams/stream")

@@ -70,10 +70,9 @@ async def main():
 
     for alert in alert_results:
         logger.success(
-            f"🎯 TRIGGER MATCH: {alert['source_name']} in ATel #{alert['telegram_number']}\n"
-            f"   - Spin Period: {alert['period_seconds']} s ({alert['period_ms']} ms)\n"
-            f"   - Detected In: {alert['filter_or_band']} = {alert['apparent_magnitude'] or alert['flux_mcrab']} "
-            f"{'mag' if alert['apparent_magnitude'] else 'mCrab'}\n"
+            f"🎯 TRIGGER MATCH: {alert['primary_name']} in ATel #{alert['telegram_number']}\n"
+            f"   - Matched: {alert.get('matched_reasons', [])}\n"
+            f"   - Timing: {alert.get('timing_signals', [])}\n"
             f"   - Title: {alert['title']}"
         )
 

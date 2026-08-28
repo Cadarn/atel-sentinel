@@ -12,11 +12,13 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from atel_sentinel.ingest.sample_loader import load_sample_atels
-from atel_sentinel.ingest.rss_poller import poll_recent_telegrams
+from atel_sentinel.ingest.rss_poller import poll_recent_telegrams, ingest_live_feed, watch_live_feed
 from atel_sentinel.agents.extractor import extract_atel_notice
 from atel_sentinel.agents.trend_agent import trend_engine
 from atel_sentinel.storage.duckdb_store import duckdb_store
 from atel_sentinel.storage.graph_store import graph_builder
+from atel_sentinel.storage.lancedb_store import lancedb_store
+from atel_sentinel.storage.memgraph_store import memgraph_store
 
 app = typer.Typer(
     name="atel-sentinel",
@@ -36,23 +38,36 @@ def ingest(
     
     async def _run():
         if live:
-            console.print("[yellow]📡 Polling live ATel RSS stream...[/yellow]")
-            telegrams = await poll_recent_telegrams(limit=limit)
+            console.print(f"[yellow]📡 Polling live ATel RSS stream (limit={limit})...[/yellow]")
+            new_count = await ingest_live_feed(limit=limit, skip_existing=True)
+            console.print(f"[bold green]✓ Successfully processed {new_count} live telegrams into DuckDB & Knowledge Graph![/bold green]\n")
         else:
             console.print("[green]📂 Loading benchmark dataset...[/green]")
             telegrams = load_sample_atels()[:limit]
 
-        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
-            task = progress.add_task(f"Processing {len(telegrams)} telegrams...", total=len(telegrams))
-            for doc in telegrams:
-                extraction = await extract_atel_notice(doc)
-                duckdb_store.save_extraction(extraction)
-                graph_builder.add_extraction(extraction)
-                progress.advance(task)
+            with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console) as progress:
+                task = progress.add_task(f"Processing {len(telegrams)} telegrams...", total=len(telegrams))
+                for doc in telegrams:
+                    extraction = await extract_atel_notice(doc)
+                    duckdb_store.save_extraction(extraction)
+                    lancedb_store.index_telegram(doc, extraction)
+                    graph_builder.add_extraction(extraction)
+                    memgraph_store.sync_extraction(extraction)
+                    progress.advance(task)
 
-        console.print(f"[bold green]✓ Successfully processed {len(telegrams)} telegrams into DuckDB & Knowledge Graph![/bold green]\n")
+            console.print(f"[bold green]✓ Successfully processed {len(telegrams)} benchmark telegrams into DuckDB, LanceDB & Knowledge Graph![/bold green]\n")
 
     asyncio.run(_run())
+
+
+@app.command()
+def watch(
+    interval: int = typer.Option(300, "--interval", "-i", help="Poll interval in seconds between checks"),
+    limit: int = typer.Option(5, "--limit", "-n", help="Batch size per cycle")
+):
+    """Start continuous background RSS monitor watching for new Astronomer's Telegram notices."""
+    console.print(Panel.fit(f"[bold cyan]📡 Starting Live ATel Feed Watcher (Interval: {interval}s)[/bold cyan]", border_style="cyan"))
+    asyncio.run(watch_live_feed(poll_interval_seconds=interval, batch_limit=limit))
 
 
 @app.command()
@@ -121,12 +136,13 @@ def alert(
     table.add_column("Title", style="white")
 
     for h in hits:
-        val_str = f"{h['apparent_magnitude']} mag" if h['apparent_magnitude'] else f"{h['flux_mcrab']} mCrab"
+        timing_str = ", ".join(h.get('timing_signals', [])) or "—"
+        meas_str = ", ".join(h.get('measurements', [])) or "—"
         table.add_row(
             f"#{h['telegram_number']}",
-            h['source_name'] or "—",
-            f"{h['period_seconds']} s ({h['period_ms']} ms)" if h['period_seconds'] else "—",
-            f"{h['filter_or_band']}: {val_str}",
+            h['primary_name'] or "—",
+            timing_str,
+            meas_str,
             h['title'][:45] + "..."
         )
     console.print(table)
@@ -190,6 +206,83 @@ def marimo(
     """Launch the interactive Marimo Scientific Explorer notebook."""
     console.print(Panel.fit(f"[bold cyan]📓 Launching Marimo Scientific Explorer on port {port}...[/bold cyan]", border_style="cyan"))
     subprocess.run(["marimo", "run", "marimo_app/explorer.py", "--port", str(port)])
+
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Natural language query for semantic search"),
+    limit: int = typer.Option(5, "--limit", "-n", help="Number of results to return")
+):
+    """Perform dense vector semantic search over indexed ATels via LanceDB."""
+    console.print(Panel.fit(f"[bold cyan]🔍 LanceDB Semantic Vector Search: '{query}'[/bold cyan]", border_style="cyan"))
+    results = lancedb_store.semantic_search(query=query, limit=limit)
+    
+    if not results:
+        console.print("[yellow]No matching telegrams found in LanceDB. (Try running 'atel-sentinel ingest' first)[/yellow]")
+        return
+
+    table = Table(title=f"Matched Telegrams ({len(results)} found)", border_style="cyan")
+    table.add_column("ATel #", style="bold cyan")
+    table.add_column("Similarity", style="bold green")
+    table.add_column("Primary Source", style="yellow")
+    table.add_column("Title", style="white")
+    table.add_column("Published", style="magenta")
+
+    for r in results:
+        table.add_row(
+            f"#{r['telegram_number']}",
+            f"{r['similarity_score']:.3f}",
+            r["primary_source"],
+            r["title"][:50] + ("..." if len(r["title"]) > 50 else ""),
+            r["published_at"]
+        )
+    console.print(table)
+
+
+@app.command()
+def cypher(
+    query: Optional[str] = typer.Argument(None, help="Cypher query to execute against Memgraph"),
+    export: bool = typer.Option(False, "--export", "-e", help="Export standalone Cypher script for Memgraph Lab")
+):
+    """Query Memgraph or export Cypher knowledge graph script."""
+    if export:
+        console.print(Panel.fit("[bold magenta]🕸️ Generating Cypher Knowledge Graph Export for Memgraph Lab[/bold magenta]", border_style="magenta"))
+        import json
+        import duckdb
+        from atel_sentinel.config import settings
+        from atel_sentinel.models.atel import ATelExtractionResult
+
+        try:
+            with duckdb.connect(str(settings.DUCKDB_PATH), read_only=True) as conn:
+                rows = conn.execute("SELECT raw_json FROM atels WHERE raw_json IS NOT NULL").fetchall()
+        except Exception:
+            rows = []
+
+        extractions = []
+        for (r_json,) in rows:
+            try:
+                extractions.append(ATelExtractionResult.model_validate(json.loads(r_json)))
+            except Exception:
+                pass
+
+        script = memgraph_store.export_cypher_script(extractions)
+        console.print(f"[bold green]✓ Generated Cypher statements for {len(extractions)} telegrams:[/bold green]\n")
+        console.print(script[:1500] + ("\n... [truncated]" if len(script) > 1500 else ""))
+        return
+
+    if not query:
+        console.print("[yellow]Please provide a Cypher query string or use --export to generate Memgraph script.[/yellow]")
+        return
+
+    console.print(Panel.fit(f"[bold cyan]🕸️ Executing Cypher on Memgraph: {query}[/bold cyan]", border_style="cyan"))
+    records = memgraph_store.execute_cypher(query)
+    if not records:
+        console.print("[yellow]No records returned or Memgraph is offline. Run 'docker compose up -d' to start Memgraph.[/yellow]")
+        return
+
+    console.print(f"[bold green]Returned {len(records)} records:[/bold green]")
+    for rec in records:
+        console.print(rec)
 
 
 if __name__ == "__main__":
