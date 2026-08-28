@@ -4,32 +4,34 @@
 
 ## 1. System Overview & The Triad Interface
 
-ATel-Sentinel employs a decoupled, multi-interface architecture where a single **FastAPI Service Gateway** manages the central connection pool and WebSocket streaming, while users and services interact via their preferred interface:
+ATel-Sentinel employs a decoupled, multi-interface architecture where a single **FastAPI Service Gateway** manages real-time ingestion, vector embeddings, and streaming updates, while users and services interact via their preferred interface:
 
 ```mermaid
 graph TD
     subgraph Data Ingestion
-        LIVE[Live ATel RSS Stream]
-        ADS[NASA ADS Archive]
-        BENCH[Benchmark Samples]
+        LIVE[📡 Live ATel RSS Stream]
+        ADS[📚 NASA ADS Archive]
+        BENCH[📂 Benchmark Samples]
     end
 
     subgraph Core Agent Engine
-        EXTRACT[Pydantic-AI Extractor<br/>Gemini 3.7 Flash / Gemma 4]
-        ASTRO[Astropy & SIMBAD Tool Suite]
-        ETD[Emerging Topic Discovery Engine]
+        EXTRACT[🤖 Pydantic-AI Extractor<br/>Gemini 3.7 Flash / Gemma 4]
+        ASTRO[🛡️ Astropy & SIMBAD Tool Suite]
+        ETD[🔬 Emerging Topic Discovery Engine]
     end
 
-    subgraph Gateway & Persistence
-        API[FastAPI Backend Gateway<br/>REST & WebSockets]
-        DUCK[(DuckDB Analytical Store)]
-        GRAPH[(NetworkX Knowledge Graph)]
+    subgraph Unified Storage Layer
+        API[⚡ FastAPI Backend Gateway<br/>REST & WebSockets]
+        DUCK[(🦆 DuckDB: OLAP, Photometry & Timing)]
+        LANCE[(⚡ LanceDB: Embedded Vector Store & Residuals)]
+        MEMGRAPH[(🕸️ Memgraph: In-Memory Knowledge Graph & Cypher)]
     end
 
-    subgraph Triad Interfaces
+    subgraph User Interfaces
         CLI[🖥️ Typer CLI Interface]
         REFLEX[🌐 Reflex Full-Stack Web App]
         MARIMO[📓 Marimo Scientific Explorer]
+        LAB[📊 Memgraph Lab Visualizer :3000]
     end
 
     LIVE --> API
@@ -38,13 +40,15 @@ graph TD
     API --> EXTRACT
     EXTRACT --> ASTRO
     EXTRACT --> DUCK
-    EXTRACT --> GRAPH
-    DUCK --> ETD
-    ETD --> GRAPH
+    EXTRACT --> LANCE
+    EXTRACT --> MEMGRAPH
+    DUCK & LANCE --> ETD
+    ETD --> MEMGRAPH
 
     API <-->|HTTP / Subcommands| CLI
     API <-->|WebSockets & REST| REFLEX
-    DUCK <-->|Read-Only Queries| MARIMO
+    DUCK & LANCE <-->|Read-Only Queries| MARIMO
+    MEMGRAPH <-->|Bolt Protocol / Cypher| LAB
 ```
 
 ---
@@ -58,7 +62,8 @@ sequenceDiagram
     participant Doc as Unstructured ATel Text
     participant Agent as Pydantic-AI Extractor (Gemini 3.7 Flash / Gemma 4)
     participant Astropy as Astropy & SIMBAD Tool Suite
-    participant Store as DuckDB & Knowledge Graph
+    participant Lance as LanceDB (Vector Store)
+    participant Duck as DuckDB & Memgraph (OLAP & Graph)
 
     Doc->>Agent: "Detected 12.4 Jy at 1284 MHz, P=3.61ms, z=0.005"
     Agent->>Astropy: tool_convert_units(1284, "MHz", "GHz")
@@ -69,7 +74,8 @@ sequenceDiagram
     Astropy-->>Agent: {d_L: 22.24 Mpc, L: 5.918e+41 erg/s}
     Agent->>Astropy: tool_resolve_source_aliases("M101")
     Astropy-->>Agent: Canonical 'M 101' + 24 catalog aliases
-    Agent->>Store: Persist Governed Schema & Update Graph
+    Agent->>Duck: Insert structured SQL tables & Cypher graph nodes
+    Agent->>Lance: Store 768-dim dense embedding vector
 ```
 
 ---
@@ -88,6 +94,7 @@ graph LR
     subgraph 2. Residual Divergence
         PROJ --> RES["Residual: r = v - Proj_UAT"]
         RES --> NOV[Novelty Score S_novel]
+        RES --> LANCE_STORE[(LanceDB Residuals Table)]
     end
 
     subgraph 3. Density Clustering
@@ -99,27 +106,55 @@ graph LR
         SYNTH --> NEW_TOPIC[💡 New Concept: FBOTs / ORCs]
     end
 
-    NEW_TOPIC --> GRAPH_NODE[(Knowledge Graph Node)]
+    NEW_TOPIC --> GRAPH_NODE[(Memgraph & NetworkX Node)]
 ```
 
 ---
 
-## 4. Multi-Service DuckDB Concurrency Strategy
+## 4. Multi-Engine Concurrency Strategy
 
 ```mermaid
 graph TD
-    subgraph Master Writer Process
-        FASTAPI[FastAPI Service Daemon]
-        DUCK_RW[(DuckDB Read-Write Connection Pool)]
-        FASTAPI --> DUCK_RW
+    subgraph Embedded Fast-Path [Zero Prerequisites]
+        DUCK_LOCAL[(DuckDB In-Process OLAP)]
+        LANCE_LOCAL[(LanceDB Embedded Vector Engine)]
+        NX_LOCAL[(NetworkX In-Memory DiGraph)]
     end
 
-    subgraph External Clients
-        CLI_CLIENT[Typer CLI / Cron Ingestion] -->|HTTP POST| FASTAPI
-        REFLEX_CLIENT[Reflex Web Frontend] -->|WebSocket Stream| FASTAPI
+    subgraph Enterprise Streaming Graph [Docker Compose]
+        MEMGRAPH_SRV[(Memgraph In-Memory Database :7687)]
+        MEMGRAPH_LAB[Memgraph Lab Visualizer :3000]
+        MEMGRAPH_SRV <--> MEMGRAPH_LAB
     end
 
-    subgraph Analytical Readers
-        MARIMO_APP[Marimo Scientific Notebook] -.->|Read-Only Connection| DUCK_RW
+    subgraph Ingestion Daemon
+        INGEST[FastAPI Background Watcher]
     end
+
+    INGEST --> DUCK_LOCAL
+    INGEST --> LANCE_LOCAL
+    INGEST --> NX_LOCAL
+    INGEST -.->|If Container Active| MEMGRAPH_SRV
 ```
+
+---
+
+## 5. Conversational Agent & Generative UI Architecture (Google ADK v2)
+
+```mermaid
+sequenceDiagram
+    participant User as Astronomer (Reflex UI)
+    participant Agent as Google ADK Agent (Gemini 3.7 Flash)
+    participant Sandbox as Safe Python Sandbox (Monty Pattern)
+    participant Storage as DuckDB, LanceDB & SIMBAD
+    participant UI as Dynamic Generative UI Dispatcher
+
+    User->>Agent: "Find optical transients near M101 and convert to galactic"
+    Agent->>Sandbox: Execute code: query_duckdb() + SkyCoord(ra, dec).galactic
+    Sandbox->>Storage: Execute fast deterministic AST math
+    Storage-->>Sandbox: Structured results
+    Sandbox-->>Agent: Output bindings + logs (1 round-trip)
+    Agent-->>UI: Declarative Widget Schema: {widget_type: "spatial_map", items: [...]}
+    UI-->>User: Dynamically render interactive sky map & transient cards
+```
+
